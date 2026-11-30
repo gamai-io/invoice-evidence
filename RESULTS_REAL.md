@@ -43,6 +43,20 @@ layouts label them differently ("Ukupan iznos", "Za uplatu", supplier-specific w
 5. **The arithmetic gate accepts a totals-only document** when net + VAT equals the total (`coverage:
    totals-only`) instead of refusing every invoice without parsed line items.
 
+## Round 3: the column parser (commit pending)
+
+`pdf_columns.py` reads `pdftotext -bbox-layout`, groups words into rows, finds the amount column by where most money
+words start, and pairs a label with the number **on its own row**. Where the plain text layer loses the columns, this
+one does not:
+
+| invoice | before | after |
+|---|---|---|
+| `1598_Gama_Ra_un_22-3000-000340` | `total 840` (net mistaken for total, VAT missed) | **net 840.00 + VAT 142.80 = 982.80**, which is the document's "Za platiti 982.83" (rounding) |
+
+Because labels are not stable across suppliers ("Ukupno" is the net on one invoice and the total on another), the
+parser collects candidates per label and then chooses the triple that satisfies **net + VAT = total** — an identity
+the document itself must obey.
+
 ## Why it still fails on these files
 
 | blocker | example |
@@ -50,6 +64,11 @@ layouts label them differently ("Ukupan iznos", "Za uplatu", supplier-specific w
 | multi-column text layer: the label and its amount are on different lines, and the first number after the label belongs to another column | `PDV %` then item rows, so `vat` picked `2,80` from a line instead of `142,80` |
 | three-decimal totals (`982.830`) are ambiguous with a thousands separator, and the OCR noise makes it worse | `Za platiti KM 982.830` |
 | a few PDFs make `pdftoppm` produce no page (encrypted or vector-only), so the OCR fallback has nothing to read | one of the 30 tried |
+
+**The corpus is also the wrong shape for a first pass.** A second sweep collected 115 more PDFs; of the 60 tried, 22
+had a text layer and a readable total, and most of the rest are **delivery notes, contracts and GAMA's own outgoing
+invoices** — documents that carry no VAT line at all, so the invoice gate refuses them by design. A pilot needs
+incoming supplier invoices with a VAT line, and the mailbox has a mixed pile.
 
 ## What this means
 

@@ -137,9 +137,17 @@ def pdf_text(path: str | Path) -> str:
 
 
 def extract_any(path: str | Path, lang: str = "bos") -> tuple[dict, str, str]:
-    """Text layer first, OCR second. Returns (fields, text used, source)."""
+    """Columns first (exact), plain text second, OCR last. Returns (fields, text used, source)."""
     source_path = Path(path)
     if source_path.suffix.lower() == ".pdf":
+        try:
+            import pdf_columns
+            fields, source = pdf_columns.read_pdf(source_path)
+        except Exception:
+            fields, source = {}, "columns-failed"
+        if fields.get("total") is not None and fields.get("net_total") is not None \
+                and fields.get("vat") is not None:
+            return fields, "", source
         text = pdf_text(source_path)
         parsed = parse(text)
         if parsed.get("total") is not None and (parsed.get("net_total") is not None

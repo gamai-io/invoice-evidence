@@ -198,6 +198,7 @@ python3 -c "import invoice_extract; \
 python3 export.py --out out/invoices.csv --receipt out/receipt.json     # CSV for the bookkeeper
 python3 export.py --verify --receipt out/receipt.json                    # chain intact?
 python3 tools/measure_real.py --scans out/scans --truth out/truth.csv    # the pilot number
+python3 tools/measure_pdf.py --dir out/pdfs --via auto                   # real PDFs: columns first, OCR last
 ```
 
 - `ocr_adapter.py` — Tesseract plus a narrow parser for this layout; anything unreadable is `null`, never `0`.

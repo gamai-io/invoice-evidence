@@ -1,0 +1,8 @@
+{
+ "require_supplier": true,
+ "require_invoice_no": true,
+ "allowed_currencies": ["BAM", "EUR"],
+ "max_age_days": 120,
+ "max_future_days": 0,
+ "max_total": 50000
+}

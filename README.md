@@ -186,3 +186,28 @@ A second case study runs **real Tesseract OCR** on 15 GAMA-style synthetic invoi
 ## Real invoices (private pilot)
 
 A private pilot was executed on real invoices. Source files, per-invoice results and aggregate metrics are **not published**. Only the methodology/reproducer is public. Synthetic case studies remain available.
+
+## Offline intake, supplier rules, export (2026-11-30)
+
+The pipeline no longer needs an API key to produce a verdict:
+
+```bash
+tesseract --version                              # the only external dependency on this path
+python3 -c "import invoice_extract; \
+  print(invoice_extract.extract_ocr('scan.png', rules=__import__('json').load(open('supplier_rules.json'))))"
+python3 export.py --out out/invoices.csv --receipt out/receipt.json     # CSV for the bookkeeper
+python3 export.py --verify --receipt out/receipt.json                    # chain intact?
+python3 tools/measure_real.py --scans out/scans --truth out/truth.csv    # the pilot number
+```
+
+- `ocr_adapter.py` — Tesseract plus a narrow parser for this layout; anything unreadable is `null`, never `0`.
+- `supplier_rules.py` — currency whitelist, invoice-age window, total limit, required fields; each refusal carries a
+  code (`E_CURRENCY_NOT_ALLOWED`, `E_DATE_TOO_OLD`, `E_TOTAL_OVER_LIMIT`, …). A rule file without a section behaves
+  exactly as before.
+- `export.py` — CSV plus a hash-chained receipt; `--verify` re-walks the chain.
+- `tools/measure_real.py` — the number that decides the pilot: **false verifications** and **false refusals per ten
+  clean invoices**, with every refusal code printed.
+
+Measured today on the repository's own synthetic scans (11 clean, 4 planted defects): **0 false verifications, 4
+defects caught, 0 false refusals, 3.0 s per invoice**. That is a regression check, not the pilot: the pilot needs
+real scans.

@@ -1,0 +1,16 @@
+file,supplier,invoice_no,total,should_verify
+faktura-01-valid.png,GAMA TRADE d.o.o.,GAMA-2026-002,8959.16,1
+faktura-02-valid.png,GAMA TRADE d.o.o.,GAMA-2026-003,221.56,1
+faktura-03-valid.png,GAMA TRADE d.o.o.,GAMA-2026-004,5837.36,1
+faktura-04-valid.png,GAMA TRADE d.o.o.,GAMA-2026-005,777.71,1
+faktura-05-valid.png,GAMA TRADE d.o.o.,GAMA-2026-006,11834.15,1
+faktura-06-valid.png,GAMA TRADE d.o.o.,GAMA-2026-007,4236.82,1
+faktura-07-valid.png,GAMA TRADE d.o.o.,GAMA-2026-008,1915.61,1
+faktura-08-valid.png,GAMA TRADE d.o.o.,GAMA-2026-009,6085.08,1
+faktura-09-line_total.png,GAMA TRADE d.o.o.,GAMA-2026-010,4937.86,0
+faktura-10-net_total.png,GAMA TRADE d.o.o.,GAMA-2026-011,8203.09,0
+faktura-11-vat.png,GAMA TRADE d.o.o.,GAMA-2026-012,12965.1,0
+faktura-12-total.png,GAMA TRADE d.o.o.,GAMA-2026-013,5224.34,0
+faktura-13-missing_totals.png,GAMA TRADE d.o.o.,GAMA-2026-014,,1
+faktura-14-supplier_typo.png,GAMA TRDE d.o.o.,GAMA-2026-015,7467.82,1
+faktura-15-low_quality.png,GAMA TRADE d.o.o.,GAMA-2026-016,1120.3,1

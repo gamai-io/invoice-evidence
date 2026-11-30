@@ -1,0 +1,54 @@
+# Real invoices from the owner's mailbox — first pass, and it fails honestly
+
+Data was collected from the owner's own mailbox (`renato@gamatrade.ba`, IMAP read-only) because the dispecer machine
+was offline (`Connection refused` at the time). The collector is `/root/gama_ops/erp_pilot/collect_invoices.py`:
+it selects the mailbox in `readonly` mode (nothing is marked as read), keeps attachments ≥ 50 KB, and writes a
+manifest so the owner can see exactly what was taken.
+
+| | |
+|---|---:|
+| messages touched | 105 |
+| attachments saved | 157 (90 PDF, 36 JPG, 31 PNG) |
+| location | `/root/gama_ops/erp_pilot/inbox_scans` (mode 700, private) |
+| subjects with "racun" | 124 |
+
+## Pilot on the PDFs that carry a text layer
+
+Ground truth comes from the PDF's own text (`pdftotext`), which the OCR cannot see. The page is rasterised at
+200 dpi and pushed through the product path (Tesseract → parser → arithmetic gate → supplier rules). Twelve PDFs
+were tried; nine had a text layer and a readable total.
+
+| arm | verified | false verifications | false refusals | per 10 clean | s/invoice |
+|---|---:|---:|---:|---:|---:|
+| Tesseract + narrow parser | **0** | 0 | **9** | **10.0** | 4.5 |
+| local vision model (qwen2.5vl:7b) | — | — | — | — | timed out at 180 s/page |
+
+**Pilot criterion fails.** Every one of the nine was refused. The reasons are specific and correct for the gate as
+written: `no items and incomplete totals` (8) — the parser finds the total but not net/VAT, because real supplier
+layouts label them differently ("Ukupan iznos", "Za uplatu", supplier-specific wording); `E_CURRENCY_NOT_ALLOWED`
+(8) — the currency token is not on the page in the form the regex expects.
+
+## What this means
+
+1. **The synthetic case study number does not transfer.** 15/15 on GAMA-style documents, 0/9 verified on real
+   supplier invoices. That is the difference between a layout the parser was written for and the layouts that exist.
+2. **The totals-only gate path helped but was not enough.** When items are absent the gate now accepts a document
+   whose net + VAT equals the total (labelled `coverage: totals-only`) instead of refusing it outright — but on
+   these nine the parser cannot even find net and VAT, so the path does not trigger.
+3. **The local vision model is not usable on this host.** 180 s/page timeout with `qwen2.5vl:7b`; a page through an
+   API would work, at a cost per invoice, and needs an API path the product does not use yet.
+
+## What the next iteration must do, in order
+
+1. **Supplier templates**: the 90 PDFs now on disk are enough to build 5–8 layout templates (label positions and
+   synonyms) and measure again. That is the cheapest path to a real number.
+2. **Label synonyms in the parser**: `Iznos`, `Osnovica`, `Ukupan iznos`, `Za uplatu`, `PDV 17%`, plus the
+   supplier's currency token as printed (`KM`, `BAM`, `EUR`).
+3. Only then re-run this pilot and put a number in the one-pager. Until then the README's measurement stays marked
+   as synthetic.
+
+## Honesty notes
+
+- The mailbox scan was read-only and local; no message was modified, moved or marked read.
+- Amounts in `pdf_pilot.json` are rounded to whole units on purpose.
+- Three of twelve PDFs had no text layer, so they have no ground truth and are excluded, not failed.

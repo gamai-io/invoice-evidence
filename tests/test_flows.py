@@ -80,7 +80,7 @@ class FlowTests(unittest.TestCase):
         with patch("meta_adapter.vision", return_value=_vision("not json at all")):
             out = invoice_extract.extract(b"img")
         self.assertEqual(out["verdict"], "unverified")
-        self.assertIn("no items", out["problems"])
+        self.assertTrue(any("no items" in p for p in out["problems"]), out["problems"])
 
     def test_inspection_without_masks_is_unverified(self) -> None:
         seg = {"via": "local", "model": "none", "raw": {"masks": []}}

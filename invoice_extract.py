@@ -46,8 +46,18 @@ def gate(data: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     """The arithmetic gate. One implementation, used by both intake paths."""
     problems: list[str] = []
     items = data.get("items") or []
+    totals_only = False
     if not items:
-        problems.append("no items")
+        # Real supplier invoices often do not parse into line items. If net, VAT and total are all present, the
+        # totals can still be checked against each other — a weaker check, labelled as such, instead of refusing
+        # every document whose layout the parser does not know.
+        net0, vat0, total0 = _d(data.get("net_total")), _d(data.get("vat")), _d(data.get("total"))
+        if net0 is None or vat0 is None or total0 is None:
+            problems.append("no items and incomplete totals")
+        elif abs((net0 + vat0) - total0) > Decimal("0.02"):
+            problems.append("no items and totals do not add up: %s + %s != %s" % (net0, vat0, total0))
+        else:
+            totals_only = True
     calc_net = Decimal("0.00")
     for i, it in enumerate(items, 1):
         qty = _d(it.get("qty"))
@@ -89,6 +99,8 @@ def gate(data: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     if computed_totals:
         data["computed_totals"] = True
 
+    if totals_only:
+        data["coverage"] = "totals-only"
     data["_computed"] = {"net": str(base), "vat": str(vat_expect), "total": str(total_expect)}
     return data, problems
 

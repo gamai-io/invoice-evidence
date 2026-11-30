@@ -18,6 +18,9 @@ Ground truth comes from the PDF's own text (`pdftotext`), which the OCR cannot s
 200 dpi and pushed through the product path (Tesseract → parser → arithmetic gate → supplier rules). Twelve PDFs
 were tried; nine had a text layer and a readable total.
 
+Round 2 (after the five fixes below) was run on 13 PDFs with a text layer and still verified **0**: the blockers
+moved from "the parser knows one layout" to three concrete ones. The table below is the first pass.
+
 | arm | verified | false verifications | false refusals | per 10 clean | s/invoice |
 |---|---:|---:|---:|---:|---:|
 | Tesseract + narrow parser | **0** | 0 | **9** | **10.0** | 4.5 |
@@ -27,6 +30,26 @@ were tried; nine had a text layer and a readable total.
 written: `no items and incomplete totals` (8) — the parser finds the total but not net/VAT, because real supplier
 layouts label them differently ("Ukupan iznos", "Za uplatu", supplier-specific wording); `E_CURRENCY_NOT_ALLOWED`
 (8) — the currency token is not on the page in the form the regex expects.
+
+## What the second pass fixed (2026-11-30, commit 22be6d5)
+
+1. **`840.00` was read as 84000** — `bhs()` only knew the BHS comma convention. It now handles dot decimals, comma
+   decimals, and a three-digit group separator, which the real invoices mix in one document.
+2. **Labels from the real corpus**: `IZNOS BEZ PDV` (101 of 90 PDFs), `Ukupan iznos`, `Za platiti`, `PDV 17%`,
+   `Osnovica`, `NETO CIJENA` — counted, not guessed.
+3. **Currency as printed**: `Valuta računa: EUR` and a bare `KM` are both read now.
+4. **The PDF's own text layer is used first** (`pdftotext`), with OCR as fallback — exact where the layer exists,
+   and cheaper.
+5. **The arithmetic gate accepts a totals-only document** when net + VAT equals the total (`coverage:
+   totals-only`) instead of refusing every invoice without parsed line items.
+
+## Why it still fails on these files
+
+| blocker | example |
+|---|---|
+| multi-column text layer: the label and its amount are on different lines, and the first number after the label belongs to another column | `PDV %` then item rows, so `vat` picked `2,80` from a line instead of `142,80` |
+| three-decimal totals (`982.830`) are ambiguous with a thousands separator, and the OCR noise makes it worse | `Za platiti KM 982.830` |
+| a few PDFs make `pdftoppm` produce no page (encrypted or vector-only), so the OCR fallback has nothing to read | one of the 30 tried |
 
 ## What this means
 

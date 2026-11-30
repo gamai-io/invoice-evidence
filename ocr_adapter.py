@@ -19,10 +19,19 @@ from decimal import Decimal
 from pathlib import Path
 
 ITEM_RE = re.compile(r"^([A-Z0-9][A-Z0-9-]{1,15})\s+(.+?)\s+(\d+)\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})\s*$")
-INVOICE_RE = re.compile(r"Broj\s*:?\s*(\S+)", re.IGNORECASE)
-DATE_RE = re.compile(r"Datum\s*:?\s*(\d{2}[./]\d{2}[./]\d{4})", re.IGNORECASE)
-CURRENCY_RE = re.compile(r"\b(BAM|KM|EUR|USD|GBP|CHF)\b")
-NUM = r"([\d.]+,\d{2})"
+INVOICE_RE = re.compile(r"(?:Broj|Nr\.?|No\.?|Invoice)\s*[:.]?\s*([A-Z0-9][A-Z0-9/.-]{3,})", re.IGNORECASE)
+DATE_RE = re.compile(r"(?:Datum|Date)\s*[:.]?\s*(\d{2}[./]\d{2}[./]\d{4})", re.IGNORECASE)
+# the currency is printed in different places: "Valuta: BAM", "Currency / Valuta računa: EUR", "1.234,56 KM"
+CURRENCY_RE = re.compile(r"(?:Valuta|Currency)[^A-Za-z]{0,30}([A-Z]{3})|\b(BAM|KM|EUR|USD|GBP|CHF)\b")
+NUM = r"(\d{1,3}(?:[.,]\d{3})*[.,]\d{2})"
+
+# Labels as they appear on real supplier invoices (counted across 90 PDFs from the owner's mailbox, 2026-11-30):
+#   net:    "IZNOS BEZ PDV" 101x, "Ukupan iznos bez PDV", "NETO CIJENA" 2x, "Osnovica"/"Tax base" 1x
+#   vat:    "PDV" 134x (often with a rate), "VAT"
+#   total:  "UKUPNO" 44x, "Ukupan iznos", "ZA UPLATU", "Ukupno sa PDV", "Total"
+NET_LABELS = r"iznos\s+bez\s+pdv|ukupan\s+iznos\s+bez\s+pdv|neto\s+cijena|osnovica|tax\s+base|neto"
+VAT_LABELS = r"pdv(?:\s*\d{1,2}\s*%)?|vat(?:\s*\d{1,2}\s*%)?|porez"
+TOTAL_LABELS = r"ukupno\s+za\s+uplatu|ukupno\s+za\s+platiti|za\s+uplatu|za\s+platiti|ukupno\s+sa\s+pdv|ukupan\s+iznos|ukupno|total"
 
 
 class OcrUnavailable(RuntimeError):
@@ -30,12 +39,38 @@ class OcrUnavailable(RuntimeError):
 
 
 def bhs(value: str) -> float | None:
-    """BHS/DE number: 1.234,56 -> 1234.56. Returns None for anything else."""
-    text = str(value).strip().replace(" ", "")
+    """A printed amount in either convention: 1.234,56 (BHS/DE) or 1,234.56 or 840.00 (dot decimal).
+
+    Real supplier invoices mix all three, and the first version of this function turned "840.00" into 84000 —
+    which then failed the arithmetic gate on a correct document. Rules: the rightmost separator is the decimal one
+    when both appear; a lone dot with exactly two digits after it is a decimal point; a lone dot with groups of
+    three is a thousands separator.
+    """
+    text = str(value).strip().replace(" ", "").replace("\u00a0", "")
+    if not text:
+        return None
+    negative = text.startswith("-")
+    body = text[1:] if negative else text
+    if "," in body and "." in body:
+        if body.rfind(",") > body.rfind("."):
+            body = body.replace(".", "").replace(",", ".")
+        else:
+            body = body.replace(",", "")
+    elif body.count(",") == 1:
+        body = body.replace(",", ".")
+    elif "." in body:
+        tail = body.rsplit(".", 1)[1]
+        if re.fullmatch(r"\d{1,3}(\.\d{3})+", body):
+            body = body.replace(".", "")
+        elif len(tail) == 2:
+            pass
+        else:
+            body = body.replace(".", "")
     try:
-        return float(Decimal(text.replace(".", "").replace(",", ".")))
+        out = float(Decimal(body))
     except Exception:
         return None
+    return -out if negative else out
 
 
 def _ocr(path: Path, lang: str = "bos") -> str:
@@ -50,7 +85,8 @@ def _ocr(path: Path, lang: str = "bos") -> str:
 
 
 def _total(text: str, label: str) -> float | None:
-    match = re.search(r"(?:" + label + r")\s*:?\s*" + NUM, text, re.IGNORECASE)
+    """First amount after a label, allowing a colon, a currency word or a newline in between."""
+    match = re.search(r"(?:" + label + r")[^0-9]{0,40}" + NUM, text, re.IGNORECASE)
     return bhs(match.group(1)) if match else None
 
 
@@ -71,6 +107,10 @@ def parse(text: str) -> dict:
     invoice = INVOICE_RE.search(text)
     date = DATE_RE.search(text)
     currency = CURRENCY_RE.search(text)
+    currency_code = None
+    if currency:
+        raw = (currency.group(1) or currency.group(2) or "").upper()
+        currency_code = {"KM": "BAM"}.get(raw, raw)
     iso_date = None
     if date:
         day, month, year = re.split(r"[./]", date.group(1))
@@ -79,12 +119,47 @@ def parse(text: str) -> dict:
         "supplier": supplier,
         "invoice_no": invoice.group(1) if invoice else None,
         "date": iso_date,
-        "currency": {"KM": "BAM"}.get(currency.group(1).upper(), currency.group(1).upper()) if currency else None,
+        "currency": currency_code,
         "items": items,
-        "net_total": _total(text, "Neto|Osnovica|Net"),
-        "vat": _total(text, r"PDV\s*(?:17\s*%)?|VAT"),
-        "total": _total(text, "UKUPNO|Ukupno|Total"),
+        "net_total": _total(text, NET_LABELS),
+        "vat": _total(text, VAT_LABELS),
+        "total": _total(text, TOTAL_LABELS),
     }
+
+
+def pdf_text(path: str | Path) -> str:
+    """The PDF's own text layer, if it has one. Free, exact, and the reason OCR is a fallback and not a default."""
+    if not shutil.which("pdftotext"):
+        return ""
+    done = subprocess.run(["pdftotext", "-l", "1", str(path), "-"], capture_output=True, text=True,
+                          timeout=120)
+    return done.stdout if done.returncode == 0 else ""
+
+
+def extract_any(path: str | Path, lang: str = "bos") -> tuple[dict, str, str]:
+    """Text layer first, OCR second. Returns (fields, text used, source)."""
+    source_path = Path(path)
+    if source_path.suffix.lower() == ".pdf":
+        text = pdf_text(source_path)
+        parsed = parse(text)
+        if parsed.get("total") is not None and (parsed.get("net_total") is not None
+                                                or parsed.get("vat") is not None):
+            return parsed, text, "pdf-text"
+    if source_path.suffix.lower() == ".pdf":
+        # rasterise the first page, then OCR: Tesseract cannot read a PDF directly
+        if not shutil.which("pdftoppm"):
+            raise OcrUnavailable("pdftoppm is not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            prefix = Path(tmp) / "page"
+            subprocess.run(["pdftoppm", "-f", "1", "-l", "1", "-r", "200", "-png", str(source_path),
+                            str(prefix)], capture_output=True, timeout=180)
+            pages = sorted(Path(tmp).glob("page*.png"))
+            if not pages:
+                raise OcrUnavailable("pdftoppm produced no page")
+            parsed, text = extract(pages[0], lang=lang)
+        return parsed, text, "ocr"
+    parsed, text = extract(source_path, lang=lang)
+    return parsed, text, "ocr"
 
 
 def extract(image_path: str | Path, lang: str = "bos") -> tuple[dict, str]:

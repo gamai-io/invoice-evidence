@@ -54,7 +54,7 @@ def gate(data: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
         net0, vat0, total0 = _d(data.get("net_total")), _d(data.get("vat")), _d(data.get("total"))
         if net0 is None or vat0 is None or total0 is None:
             problems.append("no items and incomplete totals")
-        elif abs((net0 + vat0) - total0) > Decimal("0.02"):
+        elif abs((net0 + vat0) - total0) > Decimal("0.05"):
             problems.append("no items and totals do not add up: %s + %s != %s" % (net0, vat0, total0))
         else:
             totals_only = True

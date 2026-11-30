@@ -16,7 +16,7 @@ quantity or price propagates into stock and margin. A generic chatbot makes this
 because a confident wrong number is indistinguishable from a right one.
 
 Floor Copilot takes a photo of the invoice, extracts line items, recomputes the
-arithmetic with 17% VAT, and **refuses to mark the result verified when the numbers do
+arithmetic with 17% VAT (`invoice_extract.py`), and **refuses to mark the result verified when the numbers do
 not reconcile**. Every result carries a SHA-256 of the image and a stored evidence record.
 
 ## What works today (measured, not projected)

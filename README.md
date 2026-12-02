@@ -176,7 +176,7 @@ MIT — see `LICENSE`.
 - 40/40 valid invoices verified
 - 30/30 arithmetic errors marked unverified (**0 false verifications**)
 - 10/10 missing totals recomputed
-- 10/10 OCR-name mismatches still verified (**known limitation**)
+- 10/10 OCR-name mismatches marked unverified (supplier master-data check, threshold 0.90)
 - 10/10 unparseable outputs unverified
 
 This is a reproducible regression test, **not** a real-invoice field study. Real invoices require anonymization and a separate OCR evaluation. Run: `python case-study/gate_benchmark.py`.

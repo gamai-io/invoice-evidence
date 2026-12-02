@@ -11,11 +11,11 @@
     "arithmetic_total": 30,
     "missing_totals_verified": 10,
     "missing_totals_total": 10,
-    "ocr_name_verified": 10,
+    "ocr_name_verified": 0,
     "ocr_name_total": 10,
     "invalid_unverified": 10,
     "invalid_total": 10,
-    "elapsed_s": 0.291,
+    "elapsed_s": 0.904,
     "cases": 100
   },
   "cases": [
@@ -585,70 +585,82 @@
     },
     {
       "label": "ocr_name_only",
-      "verdict": "verified",
-      "computed_totals": false,
-      "problems": []
-    },
-    {
-      "label": "ocr_name_only",
-      "verdict": "verified",
-      "computed_totals": false,
-      "problems": []
-    },
-    {
-      "label": "ocr_name_only",
-      "verdict": "verified",
-      "computed_totals": false,
-      "problems": []
-    },
-    {
-      "label": "ocr_name_only",
-      "verdict": "verified",
-      "computed_totals": false,
-      "problems": []
-    },
-    {
-      "label": "ocr_name_only",
-      "verdict": "verified",
-      "computed_totals": false,
-      "problems": []
-    },
-    {
-      "label": "ocr_name_only",
-      "verdict": "verified",
-      "computed_totals": false,
-      "problems": []
-    },
-    {
-      "label": "ocr_name_only",
-      "verdict": "verified",
-      "computed_totals": false,
-      "problems": []
-    },
-    {
-      "label": "ocr_name_only",
-      "verdict": "verified",
-      "computed_totals": false,
-      "problems": []
-    },
-    {
-      "label": "ocr_name_only",
-      "verdict": "verified",
-      "computed_totals": false,
-      "problems": []
-    },
-    {
-      "label": "ocr_name_only",
-      "verdict": "verified",
-      "computed_totals": false,
-      "problems": []
-    },
-    {
-      "label": "invalid_output",
       "verdict": "unverified",
-      "computed_totals": true,
+      "computed_totals": false,
       "problems": [
-        "no items"
+        "supplier: supplier not in master data (best 'SYNTH DOBAVLJAC DOO' at 0.38)"
+      ]
+    },
+    {
+      "label": "ocr_name_only",
+      "verdict": "unverified",
+      "computed_totals": false,
+      "problems": [
+        "supplier: supplier not in master data (best 'SYNTH DOBAVLJAC DOO' at 0.38)"
+      ]
+    },
+    {
+      "label": "ocr_name_only",
+      "verdict": "unverified",
+      "computed_totals": false,
+      "problems": [
+        "supplier: supplier not in master data (best 'SYNTH DOBAVLJAC DOO' at 0.38)"
+      ]
+    },
+    {
+      "label": "ocr_name_only",
+      "verdict": "unverified",
+      "computed_totals": false,
+      "problems": [
+        "supplier: supplier not in master data (best 'SYNTH DOBAVLJAC DOO' at 0.38)"
+      ]
+    },
+    {
+      "label": "ocr_name_only",
+      "verdict": "unverified",
+      "computed_totals": false,
+      "problems": [
+        "supplier: supplier not in master data (best 'SYNTH DOBAVLJAC DOO' at 0.38)"
+      ]
+    },
+    {
+      "label": "ocr_name_only",
+      "verdict": "unverified",
+      "computed_totals": false,
+      "problems": [
+        "supplier: supplier not in master data (best 'SYNTH DOBAVLJAC DOO' at 0.38)"
+      ]
+    },
+    {
+      "label": "ocr_name_only",
+      "verdict": "unverified",
+      "computed_totals": false,
+      "problems": [
+        "supplier: supplier not in master data (best 'SYNTH DOBAVLJAC DOO' at 0.38)"
+      ]
+    },
+    {
+      "label": "ocr_name_only",
+      "verdict": "unverified",
+      "computed_totals": false,
+      "problems": [
+        "supplier: supplier not in master data (best 'SYNTH DOBAVLJAC DOO' at 0.38)"
+      ]
+    },
+    {
+      "label": "ocr_name_only",
+      "verdict": "unverified",
+      "computed_totals": false,
+      "problems": [
+        "supplier: supplier not in master data (best 'SYNTH DOBAVLJAC DOO' at 0.38)"
+      ]
+    },
+    {
+      "label": "ocr_name_only",
+      "verdict": "unverified",
+      "computed_totals": false,
+      "problems": [
+        "supplier: supplier not in master data (best 'SYNTH DOBAVLJAC DOO' at 0.38)"
       ]
     },
     {
@@ -656,7 +668,8 @@
       "verdict": "unverified",
       "computed_totals": true,
       "problems": [
-        "no items"
+        "no items",
+        "supplier: supplier field empty"
       ]
     },
     {
@@ -664,7 +677,8 @@
       "verdict": "unverified",
       "computed_totals": true,
       "problems": [
-        "no items"
+        "no items",
+        "supplier: supplier field empty"
       ]
     },
     {
@@ -672,7 +686,8 @@
       "verdict": "unverified",
       "computed_totals": true,
       "problems": [
-        "no items"
+        "no items",
+        "supplier: supplier field empty"
       ]
     },
     {
@@ -680,7 +695,8 @@
       "verdict": "unverified",
       "computed_totals": true,
       "problems": [
-        "no items"
+        "no items",
+        "supplier: supplier field empty"
       ]
     },
     {
@@ -688,7 +704,8 @@
       "verdict": "unverified",
       "computed_totals": true,
       "problems": [
-        "no items"
+        "no items",
+        "supplier: supplier field empty"
       ]
     },
     {
@@ -696,7 +713,8 @@
       "verdict": "unverified",
       "computed_totals": true,
       "problems": [
-        "no items"
+        "no items",
+        "supplier: supplier field empty"
       ]
     },
     {
@@ -704,7 +722,8 @@
       "verdict": "unverified",
       "computed_totals": true,
       "problems": [
-        "no items"
+        "no items",
+        "supplier: supplier field empty"
       ]
     },
     {
@@ -712,7 +731,8 @@
       "verdict": "unverified",
       "computed_totals": true,
       "problems": [
-        "no items"
+        "no items",
+        "supplier: supplier field empty"
       ]
     },
     {
@@ -720,7 +740,17 @@
       "verdict": "unverified",
       "computed_totals": true,
       "problems": [
-        "no items"
+        "no items",
+        "supplier: supplier field empty"
+      ]
+    },
+    {
+      "label": "invalid_output",
+      "verdict": "unverified",
+      "computed_totals": true,
+      "problems": [
+        "no items",
+        "supplier: supplier field empty"
       ]
     }
   ]

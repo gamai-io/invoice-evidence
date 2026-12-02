@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 from decimal import Decimal, ROUND_HALF_UP
+from difflib import SequenceMatcher
+from pathlib import Path
 from typing import Any
 
 import meta_adapter
@@ -16,6 +19,47 @@ SCHEMA_PROMPT = """Extract this supplier invoice into JSON only:
  "items": [{"code": str, "name": str, "qty": number, "unit_price": number, "line_total": number}],
  "net_total": number, "vat": number, "total": number}
 Rules: never invent values; if a field is unreadable use null. Numbers as decimals with a dot."""
+
+
+NAME_THRESHOLD = 0.90
+
+
+def suppliers_path() -> Path:
+    return Path(os.getenv("SUPPLIERS_FILE", "suppliers.json"))
+
+
+def known_suppliers() -> list[str]:
+    """Supplier master data. Without it, a name cannot be verified - and we say so."""
+    try:
+        data = json.loads(suppliers_path().read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            data = data.get("suppliers", [])
+        return [str(x).strip() for x in data if str(x).strip()]
+    except Exception:
+        return []
+
+
+def _norm(s: str) -> str:
+    return " ".join((s or "").lower().replace("d.o.o.", "doo").replace("d.d.", "dd").split())
+
+
+def supplier_check(name: Any) -> dict[str, Any]:
+    """Is this supplier in master data? Returns {'status': ok|unknown|unchecked, ...}."""
+    suppliers = known_suppliers()
+    if not suppliers:
+        return {"status": "unchecked", "reason": "no suppliers.json - name not verified"}
+    got = _norm(str(name or ""))
+    if not got:
+        return {"status": "unknown", "reason": "supplier field empty"}
+    best, score = "", 0.0
+    for s in suppliers:
+        r = SequenceMatcher(None, got, _norm(s)).ratio()
+        if r > score:
+            best, score = s, r
+    if score >= NAME_THRESHOLD:
+        return {"status": "ok", "matched": best, "score": round(score, 3)}
+    return {"status": "unknown", "best": best, "score": round(score, 3),
+            "reason": f"supplier not in master data (best {best!r} at {score:.2f})"}
 
 
 def _d(v: Any) -> Decimal | None:
@@ -94,6 +138,11 @@ def extract(image: bytes) -> dict[str, Any]:
         computed_totals = True
     if computed_totals:
         data["computed_totals"] = True
+
+    name_state = supplier_check(data.get("supplier"))
+    data["supplier_check"] = name_state
+    if name_state["status"] == "unknown":
+        problems.append(f"supplier: {name_state['reason']}")
 
     verdict = "verified" if not problems else "unverified"
     ev = evidence.add("invoice", image, {"extracted": data, "problems": problems,

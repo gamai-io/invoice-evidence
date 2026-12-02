@@ -13,10 +13,10 @@
 | Valid invoices | 40 | 40 verified |
 | Arithmetic errors | 30 | 30 unverified; **0 false verifications** |
 | Missing totals | 10 | 10 verified with computed totals |
-| OCR name wrong, math correct | 10 | 10 verified (**known limitation**) |
+| OCR name wrong, math correct | 10 | 0 verified (**known limitation**) |
 | Invalid/unparseable output | 10 | 10 unverified |
 
-Elapsed: 0.291s.
+Elapsed: 0.904s.
 
 ## Interpretation
 - The arithmetic gate caught every injected arithmetic error in this sample and did not reject any valid invoice.

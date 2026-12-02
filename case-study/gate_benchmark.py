@@ -93,10 +93,22 @@ def run(payload, tmp_db: Path, label: str) -> dict:
         evidence.DB = old
 
 
+SUPPLIERS = ["SYNTH DOBAVLJAC DOO"]
+
+
+def install_suppliers(folder: Path) -> None:
+    """Supplier master data for the run, so the name check has something to check against."""
+    import os
+    path = folder / "suppliers.json"
+    path.write_text(json.dumps(SUPPLIERS), encoding="utf-8")
+    os.environ["SUPPLIERS_FILE"] = str(path)
+
+
 def main() -> int:
     rng = random.Random(SEED)
     tmp = tempfile.TemporaryDirectory()
     tmp_db = Path(tmp.name) / "evidence.sqlite3"
+    install_suppliers(Path(tmp.name))
     cases = []
     t0 = time.time()
 

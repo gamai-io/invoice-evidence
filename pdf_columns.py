@@ -28,9 +28,9 @@ MONEY = re.compile(r"^-?\d{1,3}(?:[.,]\d{3})*[.,]\d{2,3}$|^-?\d+[.,]\d{2}$")
 # Labels are not stable across suppliers: on one real invoice "Ukupno 840,00" is the *net* and "Za platiti
 # 982,83" is the total; on another "Ukupno" is the total. So each row contributes candidates, and the arithmetic
 # identity net + vat = total decides which candidate is which.
-NET_LABEL = re.compile(r"iznos\s+bez\s+pdv|ukupan\s+iznos\s+bez\s+pdv|neto|osnovica|tax\s+base", re.I)
+NET_LABEL = re.compile(r"iznos\s+bez\s+pdv|ukupan\s+iznos\s+bez\s+pdv|neto(?:\s+iznos)?|osnovica|tax\s+base|net\s+amount", re.I)
 VAT_LABEL = re.compile(r"\bpdv\b(?!\s*broj)|\bvat\b|porez", re.I)
-TOTAL_LABEL = re.compile(r"za\s+(uplatu|platiti)|ukupno\s+sa\s+pdv|ukupan\s+iznos|ukupno|total", re.I)
+TOTAL_LABEL = re.compile(r"za\s+(uplatu|platiti|pla\u0107anje)|ukupno\s+sa\s+pdv|ukupan\s+iznos|ukupno(?!\s+pdv)|total|amount\s+due", re.I)
 
 
 def _words(path: Path) -> list[dict]:
@@ -88,6 +88,31 @@ def _decimals_policy(rows: list[list[dict]]) -> str:
     return "decimal"
 
 
+def _values(text: str, policy: str) -> list[float]:
+    """Every plausible reading of one money token.
+
+    A token with three decimals (`982.830`) is genuinely ambiguous: it is 982.83 with a stray digit, or 982,830
+    written with a dot group separator. The page policy picks the likely one, but the caller also gets the other
+    reading so the arithmetic identity (net + vat = total) can decide - that is the only evidence the document
+    itself provides, and it is stronger than a layout heuristic.
+    """
+    primary = _value(text, policy)
+    if primary is None:
+        return []
+    body = text.replace(" ", "")
+    if "," in body and "." in body:
+        return [primary]
+    sep = "," if "," in body else ("." if "." in body else "")
+    if not sep:
+        return [primary]
+    tail = body.rsplit(sep, 1)[1]
+    if len(tail) != 3 or body.count(sep) != 1:
+        return [primary]
+    digits = body.replace(sep, "")
+    alt = float(digits) if digits.isdigit() else None
+    return [primary] if alt is None or abs(alt - primary) < 1e-9 else [primary, alt]
+
+
 def _value(text: str, policy: str) -> float | None:
     body = text.replace(" ", "")
     if not body:
@@ -124,7 +149,11 @@ def read_pdf(path: str | Path) -> tuple[dict, str]:
     total_c: list[float] = []
 
     def amounts(row: list[dict]) -> list[float]:
-        return [v for v in (_value(w["text"], policy) for w in row if MONEY.match(w["text"])) if v is not None]
+        out: list[float] = []
+        for word in row:
+            if MONEY.match(word["text"]):
+                out.extend(_values(word["text"], policy))
+        return out
 
     for index, row in enumerate(rows):
         text = " ".join(word["text"] for word in row)
@@ -135,14 +164,22 @@ def read_pdf(path: str | Path) -> tuple[dict, str]:
             continue
         if NET_LABEL.search(text):
             net_c.extend(values)
-        if VAT_LABEL.search(text) and "%" not in text and "stopa" not in text.lower():
-            # a header row ("PDV %", "poreske stope") carries no amount; only a labelled value does
+        if VAT_LABEL.search(text) and "stopa" not in text.lower():
+            # VAT_ROW_V1: a row such as "PDV 17%   142,80" is the VAT line and was being skipped because it
+            # contained a percent sign - the guard was meant for a header ("PDV %"), and a header carries no
+            # money token at all, so the `values` check above already excludes it.
             vat_c.extend(values)
         if TOTAL_LABEL.search(text):
             total_c.extend(values)
             if "ukupno" in text.lower():
                 net_c.extend(values)                    # "Ukupno" is the net on some layouts
 
+    # UKUPAN_IZNOS_NET_V1 (2026-12-03): some layouts print the net as "Ukupan iznos" and the total as "Ukupno",
+    # so with no explicit net label the total candidates are also net candidates and the identity decides. It
+    # only widens the search - a triple still has to satisfy net + vat = total.
+    for _value_candidate in total_c:          # widen, do not replace: "Ukupno" may already be a net candidate
+        if _value_candidate not in net_c:
+            net_c.append(_value_candidate)
     # arithmetic identity: pick the triple whose net + vat equals the total
     if any(value > 0 for value in vat_c):
         vat_c = [value for value in vat_c if value > 0]   # a zero from an item row is not the VAT line

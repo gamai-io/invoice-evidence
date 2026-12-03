@@ -155,16 +155,10 @@ def extract_any(path: str | Path, lang: str = "bos") -> tuple[dict, str, str]:
             return parsed, text, "pdf-text"
     if source_path.suffix.lower() == ".pdf":
         # rasterise the first page, then OCR: Tesseract cannot read a PDF directly
-        if not shutil.which("pdftoppm"):
-            raise OcrUnavailable("pdftoppm is not installed")
-        with tempfile.TemporaryDirectory() as tmp:
-            prefix = Path(tmp) / "page"
-            subprocess.run(["pdftoppm", "-f", "1", "-l", "1", "-r", "200", "-png", str(source_path),
-                            str(prefix)], capture_output=True, timeout=180)
-            pages = sorted(Path(tmp).glob("page*.png"))
-            if not pages:
-                raise OcrUnavailable("pdftoppm produced no page")
-            parsed, text = extract(pages[0], lang=lang)
+        image, why = rasterise(source_path)
+        if image is None:
+            raise OcrUnavailable(why)
+        parsed, text = extract(image, lang=lang)
         return parsed, text, "ocr"
     parsed, text = extract(source_path, lang=lang)
     return parsed, text, "ocr"
@@ -174,3 +168,36 @@ def extract(image_path: str | Path, lang: str = "bos") -> tuple[dict, str]:
     """Return (invoice fields, OCR text). Raises OcrUnavailable when Tesseract is missing."""
     text = _ocr(Path(image_path), lang=lang)
     return parse(text), text
+
+# RASTER_FALLBACK_V1 (2026-12-03): one of thirty real PDFs produced no page with pdftoppm (encrypted, or a
+# vector-only page with no embedded image), and the product refused the document with no way to tell why.
+# Try the second poppler tool before giving up, and say which tool failed and with what.
+RASTERISERS = (
+    ("pdftoppm", ["pdftoppm", "-f", "1", "-l", "1", "-r", "{dpi}", "-png", "{src}", "{prefix}"]),
+    ("pdftocairo", ["pdftocairo", "-f", "1", "-l", "1", "-r", "{dpi}", "-png", "-singlefile",
+                    "{src}", "{prefix}"]),
+)
+
+
+def rasterise(source_path: Path, dpi: int = 200) -> tuple[Path | None, str]:
+    """First page of a PDF as PNG, or (None, reason). Tries both poppler front-ends."""
+    tried = []
+    for name, argv in RASTERISERS:
+        if not shutil.which(name):
+            tried.append("%s not installed" % name)
+            continue
+        with tempfile.TemporaryDirectory() as tmp:
+            prefix = Path(tmp) / "page"
+            cmd = [part.format(dpi=dpi, src=str(source_path), prefix=str(prefix)) for part in argv]
+            done = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+            if name == "pdftocairo":
+                pages = sorted(Path(tmp).glob("page*.png"))
+            else:
+                pages = sorted(Path(tmp).glob("page*.png"))
+            if pages and pages[0].stat().st_size > 0:
+                keep = Path(tempfile.mkdtemp()) / pages[0].name
+                keep.write_bytes(pages[0].read_bytes())
+                return keep, ""
+            detail = (done.stderr or done.stdout or "").strip().splitlines()[-1:] or [""]
+            tried.append("%s produced no page%s" % (name, (": " + detail[0][:120]) if detail[0] else ""))
+    return None, "; ".join(tried) or "no rasteriser available"

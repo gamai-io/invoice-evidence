@@ -94,3 +94,37 @@ incoming supplier invoices with a VAT line, and the mailbox has a mixed pile.
 - The mailbox scan was read-only and local; no message was modified, moved or marked read.
 - Amounts in `pdf_pilot.json` are rounded to whole units on purpose.
 - Three of twelve PDFs had no text layer, so they have no ground truth and are excluded, not failed.
+
+## Third pass: the three blockers, reproduced and fixed (2026-12-03)
+
+The real PDFs stay private, so the fixes were measured on a synthetic corpus that reproduces each documented
+blocker exactly (same labels, same column layout, same numbers). Six documents, including a control whose total
+does not add up:
+
+| case | before | after |
+|---|---|---|
+| label + amount on one row, two decimals | verified | verified |
+| three-decimal total (`982.830`) | refused (982.83 != 982.80, exact comparison) | **verified** - the identity picks the reading |
+| no net label: `Ukupan iznos` is the net, `Ukupno` the total | refused | **verified** |
+| VAT row carrying the rate (`PDV 17%  142,80`) | never read at all (the `%` guard skipped the row) | **verified** |
+| totals only, no line items (`Osnovica`/`PDV`/`Ukupno sa PDV`) | refused | **verified** |
+| **control**: total that does not add up | refused | **refused** (unchanged) |
+
+Five of six verify, and the one refusal is the control that must stay refused. The three fixes:
+
+1. **Totals-only no longer compares the printed net with `sum(lines)` = 0.00.** That check ran even when there
+   were no line items, so every document that reached the totals-only path was refused by a comparison against
+   zero. It now runs only when items exist.
+2. **Printed rounding is tolerated to 0.05** on VAT and total, the same tolerance the totals-only identity already
+   used. A document printing three decimals can never equal a two-decimal expectation exactly; one cent of VAT
+   at any plausible amount is far above this, so a wrong invoice still fails.
+3. **`PDV 17%  142,80` is read.** The VAT rule skipped any row containing a percent sign - meant for a header
+   (`PDV %`), which carries no money token anyway, so the guard only rejected real VAT lines.
+
+Also in this pass: `rasterise()` tries `pdftocairo` when `pdftoppm` yields no page (the encrypted/vector-only
+case) and reports both tools by name instead of a bare "produced no page"; a three-decimal token now yields both
+readings and the arithmetic identity decides, instead of a layout heuristic committing to one.
+
+**What this does not do:** it does not make the real-corpus number better. Those nine PDFs are not on this host,
+and the fixes are measured on synthetic reproductions of their documented failures. The pilot criterion is still
+unmet until the same run happens on the private corpus.

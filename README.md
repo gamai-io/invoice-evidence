@@ -1,4 +1,4 @@
-[![CI](https://github.com/renatoschust-dot/floor-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/renatoschust-dot/floor-copilot/actions/workflows/ci.yml)
+[![CI](https://github.com/gamai-io/floor-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/gamai-io/floor-copilot/actions/workflows/ci.yml)
 
 > **Live app:** none yet — run it locally (see Quickstart below). The 404 tailscale/pages links were removed on 2026-11-19.
 
@@ -46,14 +46,16 @@ Honest note: the supplier name was transcribed as `MOC K DOBAVLJAC DOO` (the pri
 `MOCK DOBAVLJAC DOO`). The gate verifies arithmetic, not name transcription. Field-level
 OCR confidence is the next step, not a claim we make now.
 
-The seven unit tests run without a model or network:
+The 19 unit tests run without a model or network; the Tesseract-backed ones skip with a
+named reason when the binary is absent:
 
 ```bash
-python3 -m unittest discover -s tests -v   # 7/7
+python3 -m unittest discover -s tests -v   # 19 tests
 ```
 
 They cover: verified invoice, line-total mismatch → `unverified`, missing totals →
-computed, fenced JSON, unparseable output → fail closed, inspection with/without masks.
+computed, fenced JSON, unparseable output → fail closed, inspection with/without masks,
+the offline OCR adapter with supplier rules, and the intake preflight.
 
 ## Evidence gate
 

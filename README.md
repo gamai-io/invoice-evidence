@@ -46,6 +46,11 @@ Honest note: the supplier name was transcribed as `MOC K DOBAVLJAC DOO` (the pri
 `MOCK DOBAVLJAC DOO`). The gate verifies arithmetic, not name transcription. Field-level
 OCR confidence is the next step, not a claim we make now.
 
+> **Branch status (2026-12-03).** `main` is the 7-test skeleton described below. Development continues on
+> `sync-20261119` (OCR, supplier rules, preflight, the pilot measurement); it is 20 commits ahead and is not
+> merged here, because its case-study artefacts identify the pilot company and putting them on the default
+> branch is the owner's decision, not a maintenance pass.
+
 The seven unit tests run without a model or network:
 
 ```bash

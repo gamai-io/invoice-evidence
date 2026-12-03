@@ -1,6 +1,6 @@
 [![CI](https://github.com/renatoschust-dot/floor-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/renatoschust-dot/floor-copilot/actions/workflows/ci.yml)
 
-> **Live evidence dashboard:** https://gamai-io.github.io/demo/
+> **Live app:** none yet — run it locally (see Quickstart below). The 404 tailscale/pages links were removed on 2026-11-19.
 
 # Floor Copilot
 
@@ -16,12 +16,12 @@ quantity or price propagates into stock and margin. A generic chatbot makes this
 because a confident wrong number is indistinguishable from a right one.
 
 Floor Copilot takes a photo of the invoice, extracts line items, recomputes the
-arithmetic with 17% VAT, and **refuses to mark the result verified when the numbers do
+arithmetic with 17% VAT (`invoice_extract.py`), and **refuses to mark the result verified when the numbers do
 not reconcile**. Every result carries a SHA-256 of the image and a stored evidence record.
 
 ## What works today (measured, not projected)
 
-**Live demo:** https://gamai.io
+**Run locally:** `uvicorn app:app --host 127.0.0.1 --port 8017` (no public deployment)
 
 Invoice photo → structured JSON → arithmetic gate → evidence record.
 
@@ -46,19 +46,16 @@ Honest note: the supplier name was transcribed as `MOC K DOBAVLJAC DOO` (the pri
 `MOCK DOBAVLJAC DOO`). The gate verifies arithmetic, not name transcription. Field-level
 OCR confidence is the next step, not a claim we make now.
 
-> **Branch status (2026-12-03).** `main` is the 7-test skeleton described below. Development continues on
-> `sync-20261119` (OCR, supplier rules, preflight, the pilot measurement); it is 20 commits ahead and is not
-> merged here, because its case-study artefacts identify the pilot company and putting them on the default
-> branch is the owner's decision, not a maintenance pass.
-
-The seven unit tests run without a model or network:
+The 19 unit tests run without a model or network; the Tesseract-backed ones skip with a
+named reason when the binary is absent:
 
 ```bash
-python3 -m unittest discover -s tests -v   # 7/7
+python3 -m unittest discover -s tests -v   # 19 tests
 ```
 
 They cover: verified invoice, line-total mismatch → `unverified`, missing totals →
-computed, fenced JSON, unparseable output → fail closed, inspection with/without masks.
+computed, fenced JSON, unparseable output → fail closed, inspection with/without masks,
+the offline OCR adapter with supplier rules, and the intake preflight.
 
 ## Evidence gate
 
@@ -191,3 +188,29 @@ A second case study runs **real Tesseract OCR** on 15 GAMA-style synthetic invoi
 ## Real invoices (private pilot)
 
 A private pilot was executed on real invoices. Source files, per-invoice results and aggregate metrics are **not published**. Only the methodology/reproducer is public. Synthetic case studies remain available.
+
+## Offline intake, supplier rules, export (2026-11-30)
+
+The pipeline no longer needs an API key to produce a verdict:
+
+```bash
+tesseract --version                              # the only external dependency on this path
+python3 -c "import invoice_extract; \
+  print(invoice_extract.extract_ocr('scan.png', rules=__import__('json').load(open('supplier_rules.json'))))"
+python3 export.py --out out/invoices.csv --receipt out/receipt.json     # CSV for the bookkeeper
+python3 export.py --verify --receipt out/receipt.json                    # chain intact?
+python3 tools/measure_real.py --scans out/scans --truth out/truth.csv    # the pilot number
+python3 tools/measure_pdf.py --dir out/pdfs --via auto                   # real PDFs: columns first, OCR last
+```
+
+- `ocr_adapter.py` — Tesseract plus a narrow parser for this layout; anything unreadable is `null`, never `0`.
+- `supplier_rules.py` — currency whitelist, invoice-age window, total limit, required fields; each refusal carries a
+  code (`E_CURRENCY_NOT_ALLOWED`, `E_DATE_TOO_OLD`, `E_TOTAL_OVER_LIMIT`, …). A rule file without a section behaves
+  exactly as before.
+- `export.py` — CSV plus a hash-chained receipt; `--verify` re-walks the chain.
+- `tools/measure_real.py` — the number that decides the pilot: **false verifications** and **false refusals per ten
+  clean invoices**, with every refusal code printed.
+
+Measured today on the repository's own synthetic scans (11 clean, 4 planted defects): **0 false verifications, 4
+defects caught, 0 false refusals, 3.0 s per invoice**. That is a regression check, not the pilot: the pilot needs
+real scans.

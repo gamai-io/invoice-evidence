@@ -86,18 +86,22 @@ def _parse_json(text: str) -> dict[str, Any]:
         raise
 
 
-def extract(image: bytes) -> dict[str, Any]:
-    res = meta_adapter.vision(image, SCHEMA_PROMPT, json_mode=True)
-    try:
-        text = res["raw"]["choices"][0]["message"]["content"]
-        data = _parse_json(text)
-    except Exception:
-        data = {"error": "parse_failed", "raw": res.get("raw")}
-
+def gate(data: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """The arithmetic gate. One implementation, used by both intake paths."""
     problems: list[str] = []
     items = data.get("items") or []
+    totals_only = False
     if not items:
-        problems.append("no items")
+        # Real supplier invoices often do not parse into line items. If net, VAT and total are all present, the
+        # totals can still be checked against each other — a weaker check, labelled as such, instead of refusing
+        # every document whose layout the parser does not know.
+        net0, vat0, total0 = _d(data.get("net_total")), _d(data.get("vat")), _d(data.get("total"))
+        if net0 is None or vat0 is None or total0 is None:
+            problems.append("no items and incomplete totals")
+        elif abs((net0 + vat0) - total0) > Decimal("0.05"):
+            problems.append("no items and totals do not add up: %s + %s != %s" % (net0, vat0, total0))
+        else:
+            totals_only = True
     calc_net = Decimal("0.00")
     for i, it in enumerate(items, 1):
         qty = _d(it.get("qty"))
@@ -139,18 +143,53 @@ def extract(image: bytes) -> dict[str, Any]:
     if computed_totals:
         data["computed_totals"] = True
 
+    # main added a master-data supplier check; the branch restructured the tail into record(). Keep both:
+    # the check runs inside gate(), and the coverage/computed bookkeeping stays.
     name_state = supplier_check(data.get("supplier"))
     data["supplier_check"] = name_state
     if name_state["status"] == "unknown":
         problems.append(f"supplier: {name_state['reason']}")
 
-    verdict = "verified" if not problems else "unverified"
+    if totals_only:
+        data["coverage"] = "totals-only"
+    data["_computed"] = {"net": str(base), "vat": str(vat_expect), "total": str(total_expect)}
+    return data, problems
+
+
+def record(image: bytes, data: dict[str, Any], problems: list[str], source: str,
+           rules: dict | None = None) -> dict[str, Any]:
+    """Gate, apply supplier rules, store evidence, return the public payload."""
+    import supplier_rules
+    data, problems = gate(data)
+    computed = data.pop("_computed", {})
+    verdict, rule_problems = supplier_rules.verdict(data, problems, rules)
+    evidence_verdict = "verified" if (not problems and len(rule_problems) == 0) else "unverified"
     ev = evidence.add("invoice", image, {"extracted": data, "problems": problems,
-                                         "computed": {"net": str(base), "vat": str(vat_expect),
-                                                      "total": str(total_expect)}},
-                       verdict, source=res["via"])
+                                         "rule_problems": rule_problems, "computed": computed},
+                       evidence_verdict, source=source)
     data["evidence_id"] = ev["id"]
     data["evidence_key"] = ev["token"]
-    data["verdict"] = verdict
+    data["verdict"] = evidence_verdict
     data["problems"] = problems
+    data["rule_problems"] = rule_problems
     return data
+
+
+def extract(image: bytes, rules: dict | None = None) -> dict[str, Any]:
+    res = meta_adapter.vision(image, SCHEMA_PROMPT, json_mode=True)
+    try:
+        text = res["raw"]["choices"][0]["message"]["content"]
+        data = _parse_json(text)
+    except Exception:
+        data = {"error": "parse_failed", "raw": res.get("raw")}
+    return record(image, data, [], res["via"], rules=rules)
+
+
+def extract_ocr(path: str, rules: dict | None = None) -> dict[str, Any]:
+    """Offline path: Tesseract reads the scan, the same gate and rules decide."""
+    import ocr_adapter
+    with open(path, "rb") as handle:
+        raw = handle.read()
+    data, text = ocr_adapter.extract(path)
+    data["ocr_chars"] = len(text)
+    return record(raw, data, [], "ocr", rules=rules)

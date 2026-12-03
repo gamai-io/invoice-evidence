@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Real GAMA invoice OCR + evidence-gate evaluation (private, local-only).
 
-Reads invoice files from /root/gama_private_invoices (not committed, 0700).
+Reads invoice files from a private directory on the operator's machine (not committed, 0700).
 Publishes only aggregate results; no customer names/amounts in the repo.
 """
 from __future__ import annotations
@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 from decimal import Decimal
+import os
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 import evidence  # noqa: E402
 import invoice_extract  # noqa: E402
 
-SRC = Path("/root/gama_private_invoices")
+SRC = Path(os.environ.get("GAMA_PRIVATE_INVOICES", "gama_private_invoices"))
 OUT = Path(__file__).resolve().parent
 VAT = Decimal("0.17")
 NUM = re.compile(r"\d[\d.,\s]*\d|\d")
@@ -216,7 +217,7 @@ def main() -> int:
 **OCR:** Tesseract 5 (`bos`, psm 6) on page 1.  
 **Gate:** real `invoice_extract` arithmetic gate, totals-only mode when item lines cannot be parsed.
 
-> Privacy: source files and detailed case data stay in `/root/gama_private_invoices` (0700). Only aggregates are published.
+> Privacy: source files and detailed case data stay in a private directory outside this repository. Only aggregates are published.
 
 | Metric | Result |
 |---|---|

@@ -22,7 +22,7 @@
 | Supplier exact / cases | 14/15 |
 | Invoice no exact / cases | 15/15 |
 | Item lines exact | 26/26 |
-| Elapsed | 10.14s |
+| Elapsed | 18.32s |
 
 ## Interpretation
 - OCR is real (Tesseract), but the documents are synthetic and the layout is controlled.
@@ -31,3 +31,13 @@
 - A low-quality image may be refused (`unverified`); that is acceptable. Fabricating `verified` is not.
 
 Per-case results: `results_tesseract.json`.
+
+## Reproduce
+
+```bash
+cd case-study/realistic && python3 run_tesseract_case_study.py
+```
+
+Re-run 2026-11-30 on this repository's own images (Tesseract 5.3.4, `bos`, psm 6): 15/15 parsed, 8/8 valid
+verified, 4/4 arithmetic errors caught, **0 false verifications**, 14/15 supplier exact (the 15th is the
+deliberate typo case), 15/15 invoice numbers, 26/26 item lines. Same numbers as the table above.

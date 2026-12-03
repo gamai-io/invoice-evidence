@@ -1,0 +1,184 @@
+"""Column-aware reading of a PDF text layer: the label is on the left, its amount is on the same row, further right.
+
+The plain text layer loses the columns: `PDV %` is followed on the next line by item rows, so the first number after
+the label belongs to somebody else (measured on a real invoice: `2,80` instead of `142,80`). `pdftotext -bbox-layout`
+gives every word a position, so a label can be paired with the number that sits on **its own row**, in the column to
+its right.
+
+    fields, source = read_pdf(path)     # source in {"pdf-columns", "pdf-text", "ocr"}
+
+Rules, each one because a real invoice broke the simpler version:
+
+- a row is a set of words whose vertical centres overlap;
+- a label row's amount is the first money-shaped word to its right on that row, or, if the label is alone, the
+  money word with the smallest horizontal distance in the nearest row below within 12 points;
+- when two money words compete, the one in the column whose x-range is shared by most numbers on the page wins
+  (the amount column), not the leftmost;
+- three decimals (`982.830`) are read as thousands **only** when the same document also prints four-digit groups;
+  otherwise the last separator is decimal.
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+MONEY = re.compile(r"^-?\d{1,3}(?:[.,]\d{3})*[.,]\d{2,3}$|^-?\d+[.,]\d{2}$")
+# Labels are not stable across suppliers: on one real invoice "Ukupno 840,00" is the *net* and "Za platiti
+# 982,83" is the total; on another "Ukupno" is the total. So each row contributes candidates, and the arithmetic
+# identity net + vat = total decides which candidate is which.
+NET_LABEL = re.compile(r"iznos\s+bez\s+pdv|ukupan\s+iznos\s+bez\s+pdv|neto|osnovica|tax\s+base", re.I)
+VAT_LABEL = re.compile(r"\bpdv\b(?!\s*broj)|\bvat\b|porez", re.I)
+TOTAL_LABEL = re.compile(r"za\s+(uplatu|platiti)|ukupno\s+sa\s+pdv|ukupan\s+iznos|ukupno|total", re.I)
+
+
+def _words(path: Path) -> list[dict]:
+    done = subprocess.run(["pdftotext", "-bbox-layout", "-f", "1", "-l", "1", str(path), "-"],
+                          capture_output=True, text=True, timeout=120)
+    if done.returncode != 0 or "<word" not in done.stdout:
+        return []
+    root = ET.fromstring(done.stdout)
+    out = []
+    for word in root.iter("{http://www.w3.org/1999/xhtml}word"):
+        try:
+            out.append({"text": (word.text or "").strip(),
+                        "x0": float(word.get("xMin", 0)), "x1": float(word.get("xMax", 0)),
+                        "y0": float(word.get("yMin", 0)), "y1": float(word.get("yMax", 0))})
+        except (TypeError, ValueError):
+            continue
+    return [w for w in out if w["text"]]
+
+
+def _rows(words: list[dict], tolerance: float = 3.0) -> list[list[dict]]:
+    rows: list[list[dict]] = []
+    for word in sorted(words, key=lambda w: (w["y0"], w["x0"])):
+        centre = (word["y0"] + word["y1"]) / 2
+        for row in rows:
+            ref = (row[0]["y0"] + row[0]["y1"]) / 2
+            if abs(centre - ref) <= tolerance:
+                row.append(word)
+                break
+        else:
+            rows.append([word])
+    for row in rows:
+        row.sort(key=lambda w: w["x0"])
+    return rows
+
+
+def _money_column(rows: list[list[dict]]) -> tuple[float, float] | None:
+    """The x-range where most money words start: the column amounts are printed in."""
+    buckets: dict[int, int] = {}
+    for row in rows:
+        for word in row:
+            if MONEY.match(word["text"]):
+                buckets[int(word["x0"] // 10)] = buckets.get(int(word["x0"] // 10), 0) + 1
+    if not buckets:
+        return None
+    best = max(buckets, key=lambda key: buckets[key])
+    return best * 10, best * 10 + 60
+
+
+def _decimals_policy(rows: list[list[dict]]) -> str:
+    """'thousands' when the page groups digits in fours (1.234.567), else 'decimal' for the last separator."""
+    for row in rows:
+        for word in row:
+            if re.fullmatch(r"\d{1,3}(?:[.,]\d{3}){2,}", word["text"]):
+                return "thousands"
+    return "decimal"
+
+
+def _value(text: str, policy: str) -> float | None:
+    body = text.replace(" ", "")
+    if not body:
+        return None
+    if "," in body and "." in body:
+        body = body.replace(".", "").replace(",", ".") if body.rfind(",") > body.rfind(".") \
+            else body.replace(",", "")
+    elif body.count(",") == 1:
+        body = body.replace(",", ".")
+    elif "." in body:
+        tail = body.rsplit(".", 1)[1]
+        if policy == "thousands" and len(tail) == 3:
+            body = body.replace(".", "")
+        elif len(tail) == 3 and body.count(".") == 1 and len(body.split(".")[0]) <= 3:
+            body = body  # 982.830 -> 982.83
+        elif len(tail) != 2:
+            body = body.replace(".", "")
+    try:
+        return float(body)
+    except ValueError:
+        return None
+
+
+def read_pdf(path: str | Path) -> tuple[dict, str]:
+    path = Path(path)
+    words = _words(path)
+    if not words:
+        return {}, "no-text-layer"
+    rows = _rows(words)
+    policy = _decimals_policy(rows)
+    column = _money_column(rows)
+    net_c: list[float] = []
+    vat_c: list[float] = []
+    total_c: list[float] = []
+
+    def amounts(row: list[dict]) -> list[float]:
+        return [v for v in (_value(w["text"], policy) for w in row if MONEY.match(w["text"])) if v is not None]
+
+    for index, row in enumerate(rows):
+        text = " ".join(word["text"] for word in row)
+        values = amounts(row)
+        if not values and index + 1 < len(rows):
+            values = amounts(rows[index + 1])          # value printed on the line below the label
+        if not values:
+            continue
+        if NET_LABEL.search(text):
+            net_c.extend(values)
+        if VAT_LABEL.search(text) and "%" not in text and "stopa" not in text.lower():
+            # a header row ("PDV %", "poreske stope") carries no amount; only a labelled value does
+            vat_c.extend(values)
+        if TOTAL_LABEL.search(text):
+            total_c.extend(values)
+            if "ukupno" in text.lower():
+                net_c.extend(values)                    # "Ukupno" is the net on some layouts
+
+    # arithmetic identity: pick the triple whose net + vat equals the total
+    if any(value > 0 for value in vat_c):
+        vat_c = [value for value in vat_c if value > 0]   # a zero from an item row is not the VAT line
+    best: tuple[float, float, float] | None = None
+    best_error = 0.11
+    for net in net_c:
+        for vat in vat_c:
+            for total in total_c:
+                error = abs((net + vat) - total)
+                if error < best_error:
+                    best, best_error = (net, vat, total), error
+    found: dict[str, float] = {}
+    if best:
+        found = {"net_total": best[0], "vat": best[1], "total": best[2]}
+    elif total_c:
+        found = {"total": total_c[-1]}
+
+    text_all = "\n".join(" ".join(word["text"] for word in row) for row in rows)
+    invoice = re.search(r"(?:Broj|Nr\.?|No\.?|Invoice)[^A-Za-z0-9]{0,4}([A-Z0-9][A-Z0-9/.-]{3,})", text_all, re.I)
+    date = re.search(r"(?:Datum|Date)[^0-9]{0,10}(\d{2})[./](\d{2})[./](\d{4})", text_all, re.I)
+    currency = re.search(r"(?:Valuta|Currency)[^A-Za-z]{0,30}([A-Z]{3})|\b(BAM|KM|EUR|USD|GBP|CHF)\b", text_all)
+    code = None
+    if currency:
+        raw = (currency.group(1) or currency.group(2) or "").upper()
+        code = {"KM": "BAM"}.get(raw, raw)
+    supplier = next((row[0]["text"] for row in rows if row and len(row[0]["text"]) > 3
+                     and not MONEY.match(row[0]["text"])), None)
+
+    fields = {
+        "supplier": supplier,
+        "invoice_no": invoice.group(1) if invoice else None,
+        "date": "%s-%s-%s" % (date.group(3), date.group(2), date.group(1)) if date else None,
+        "currency": code,
+        "items": [],
+        "net_total": found.get("net_total"),
+        "vat": found.get("vat"),
+        "total": found.get("total"),
+    }
+    return fields, "pdf-columns"

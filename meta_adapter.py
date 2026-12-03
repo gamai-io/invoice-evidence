@@ -16,11 +16,40 @@ LOCAL_URL = os.getenv("LOCAL_VISION_URL", "http://127.0.0.1:11434/v1")
 LOCAL_VISION_MODEL = os.getenv("LOCAL_VISION_MODEL", "qwen2.5vl:7b")
 LOCAL_CHAT_URL = os.getenv("LOCAL_CHAT_URL", LOCAL_URL)
 LOCAL_CHAT_MODEL = os.getenv("LOCAL_CHAT_MODEL", "qwen2.5:3b")
-HTTP_TIMEOUT = float(os.getenv("VISION_TIMEOUT_S", "180"))
+HTTP_TIMEOUT = float(os.getenv("VISION_TIMEOUT_S", "60"))
+PREFLIGHT_TIMEOUT = float(os.getenv("VISION_PREFLIGHT_TIMEOUT_S", "3"))
+
+
+class VisionUnavailable(RuntimeError):
+    """The configured vision endpoint cannot serve this model: say so at once, do not hang."""
 
 
 def available() -> bool:
     return bool(META_KEY and META_MUSE)
+
+
+def preflight() -> dict:
+    """Is the configured local vision model actually served? Costs one request, not 180 seconds.
+
+    A wrong model name used to surface as a 502 after ~140 s of waiting, which looks like a broken
+    product rather than a misconfiguration. The caller gets the list of served models instead.
+    """
+    if available():
+        return {"ok": True, "via": "meta", "model": META_MUSE}
+    url = LOCAL_URL.rstrip("/") + "/models"
+    try:
+        r = httpx.get(url, timeout=PREFLIGHT_TIMEOUT)
+        r.raise_for_status()
+        served = [str(m.get("id") or m.get("name") or "") for m in (r.json().get("data") or [])]
+    except Exception as exc:  # noqa: BLE001 - any failure means "cannot serve"
+        raise VisionUnavailable(
+            "vision endpoint %s is not answering (%s); start it or set LOCAL_VISION_URL"
+            % (url, type(exc).__name__)) from exc
+    if served and LOCAL_VISION_MODEL not in served:
+        raise VisionUnavailable(
+            "model %r is not served at %s; served: %s. Set LOCAL_VISION_MODEL to one of them."
+            % (LOCAL_VISION_MODEL, url, ", ".join(served[:6]) or "none"))
+    return {"ok": True, "via": "local", "model": LOCAL_VISION_MODEL, "served": served}
 
 
 def _b64(data: bytes) -> str:
@@ -50,6 +79,7 @@ def vision(image: bytes, prompt: str, *, json_mode: bool = False) -> dict[str, A
         return {"via": "meta", "model": META_MUSE, "raw": r.json()}
 
     # local fallback (same contract, OpenAI-compatible vision endpoint)
+    preflight()                      # fail in ~3 s instead of timing out in minutes
     body = {
         "model": LOCAL_VISION_MODEL,
         "messages": [{
@@ -64,8 +94,12 @@ def vision(image: bytes, prompt: str, *, json_mode: bool = False) -> dict[str, A
     }
     if json_mode:
         body["response_format"] = {"type": "json_object"}
-    r = httpx.post(f"{LOCAL_URL}/chat/completions", json=body, timeout=HTTP_TIMEOUT)
-    r.raise_for_status()
+    try:
+        r = httpx.post(f"{LOCAL_URL}/chat/completions", json=body, timeout=HTTP_TIMEOUT)
+        r.raise_for_status()
+    except httpx.HTTPError as exc:
+        raise VisionUnavailable("vision call to %s failed: %s"
+                                % (LOCAL_URL, type(exc).__name__)) from exc
     return {"via": "local", "model": LOCAL_VISION_MODEL, "raw": r.json()}
 
 

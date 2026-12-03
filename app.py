@@ -77,6 +77,11 @@ async def api_invoice(file: UploadFile = File(...)) -> JSONResponse:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     try:
         return JSONResponse(invoice_extract.extract(data))
+    except meta_adapter.VisionUnavailable as exc:
+        # configuration, not an outage: 503 with the reason and the served models
+        log.warning("vision unavailable: %s", exc)
+        return JSONResponse({"ok": False, "error": "VisionUnavailable",
+                             "detail": str(exc)[:300]}, status_code=503)
     except Exception as exc:  # model/network errors must fail closed
         log.exception("invoice extraction failed")
         body = {"ok": False, "error": type(exc).__name__}

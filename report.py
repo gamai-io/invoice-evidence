@@ -175,7 +175,15 @@ def _evidence_state(meta: Mapping[str, Any] | None) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 - report what happened; do not claim a valid chain
         return {"ok": None, "bad_id": None, "chain": None, "count": 0, "error": _short(exc, 120)}
     last = _last_chain()
-    return {"ok": bool(ok), "bad_id": bad_id, "chain": last["chain"], "count": last["count"]}
+    status = {}
+    try:
+        status = evidence.chain_status()
+    except Exception:  # noqa: BLE001 - the report stays honest with or without the detail
+        status = {}
+    return {"ok": bool(ok), "bad_id": bad_id, "chain": last["chain"], "count": last["count"],
+            "legacy": status.get("legacy", 0), "legacy_ids": status.get("legacy_ids", []),
+            "chained": status.get("chained", 0),
+            "total": status.get("total", 0)}
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -412,8 +420,15 @@ def _evidence_html(state: Mapping[str, Any]) -> str:
         head = '<p><span class="evidence-ok">Lanac dokaza: ispravan</span> ' \
                "(provjereno preko evidence.verify_chain()).</p>"
     elif ok is False:
-        head = ('<p><span class="evidence-bad">Lanac dokaza: PREKINUT</span> na zapisu #%s '
-                "(provjereno preko evidence.verify_chain()).</p>" % html.escape(str(state.get("bad_id"))))
+        legacy = int(state.get("legacy") or 0)
+        if legacy and str(state.get("bad_id")) in [str(x) for x in (state.get("legacy_ids") or [])]:
+            head = ('<p><span class="evidence-unknown">Lanac dokaza: %d zapisa je prije CHAIN_V1</span> '
+                    "i ne može se provjeriti; %d novijih zapisa je provjereno. "
+                    "(Prvi neprovjerljiv: #%s.)</p>" % (legacy, int(state.get("chained") or 0),
+                                                        html.escape(str(state.get("bad_id")))))
+        else:
+            head = ('<p><span class="evidence-bad">Lanac dokaza: PREKINUT</span> na zapisu #%s '
+                    "(provjereno preko evidence.verify_chain()).</p>" % html.escape(str(state.get("bad_id"))))
     else:
         head = '<p><span class="evidence-unknown">Lanac dokaza: nije provjeren</span> %s</p>' % html.escape(
             state.get("error") or "skladište dokaza nije dostupno"

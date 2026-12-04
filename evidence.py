@@ -134,3 +134,23 @@ def verify_chain() -> tuple[bool, int | None]:
             return False, int(item_id)
         prev = chain
     return True, None
+
+
+def chain_status() -> dict:
+    """Verify the chain and separate "tampered" from "written before the chain existed".
+
+    A store that has rows from before CHAIN_V1 always fails verify_chain() at the first of them; that is a
+    known gap, not evidence of editing. Callers can now say which one they are looking at.
+    """
+    c = _conn()
+    rows = c.execute("SELECT id, chain FROM evidence ORDER BY id").fetchall()
+    legacy = [int(r[0]) for r in rows if not r[1]]
+    ok, bad = verify_chain()
+    return {
+        "ok": ok,
+        "first_bad": bad,
+        "legacy": len(legacy),
+        "legacy_ids": legacy[:10],
+        "total": len(rows),
+        "chained": len(rows) - len(legacy),
+    }

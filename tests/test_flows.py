@@ -101,3 +101,45 @@ class FlowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UploadSniffing(unittest.TestCase):
+    """A file the pipeline cannot read must be refused with a 400 before it reaches a model."""
+
+    def setUp(self):
+        import os
+        import pathlib
+        import tempfile
+        self._tmp = tempfile.TemporaryDirectory()
+        self._old = os.environ.get("EVIDENCE_DB")
+        os.environ["EVIDENCE_DB"] = str(pathlib.Path(self._tmp.name) / "e.sqlite3")
+        import evidence
+        self._old_db = evidence.DB
+        evidence.DB = pathlib.Path(os.environ["EVIDENCE_DB"])
+
+    def tearDown(self):
+        import os
+        import evidence
+        evidence.DB = self._old_db
+        if self._old is None:
+            os.environ.pop("EVIDENCE_DB", None)
+        else:
+            os.environ["EVIDENCE_DB"] = self._old
+        self._tmp.cleanup()
+
+    def test_random_bytes_are_refused(self):
+        from fastapi.testclient import TestClient
+        import app
+        client = TestClient(app.app)
+        response = client.post("/api/invoice", files={"file": ("x.bin", b"not a document at all", "application/octet-stream")})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("unsupported", response.json()["error"].lower())
+
+    def test_png_is_accepted(self):
+        from fastapi.testclient import TestClient
+        import app
+        png = (b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+        client = TestClient(app.app)
+        response = client.post("/api/invoice", files={"file": ("x.png", png, "image/png")})
+        # a fake PNG reaches the extractor and fails there; what matters is that it was not refused as a type
+        self.assertNotEqual(response.status_code, 400)

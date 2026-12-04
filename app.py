@@ -22,6 +22,9 @@ import meta_adapter
 app = FastAPI(title="gamAI Floor Copilot", telemetry={"logs": False})
 WEB = Path(__file__).parent / "web"
 MAX_UPLOAD = 10 * 1024 * 1024
+# Only what the pipeline can actually read. A 10 MB blob of anything else reaches the vision model
+# and comes back as a confusing model error instead of "this is not a document".
+MAGIC = ((b"%PDF-", "PDF"), (b"\x89PNG\r\n\x1a\n", "PNG"), (b"\xff\xd8\xff", "JPEG"))
 API_KEY = os.getenv("FLOOR_API_KEY", "").strip()
 DEBUG = os.getenv("FLOOR_DEBUG", "") == "1"
 log = logging.getLogger("floor-copilot")
@@ -71,6 +74,8 @@ async def _read(file: UploadFile) -> bytes:
     data = b"".join(chunks)
     if not data:
         raise ValueError("empty file")
+    if not any(data.startswith(sig) for sig, _ in MAGIC):
+        raise ValueError("unsupported file type: send a PDF, PNG or JPEG")
     return data
 
 

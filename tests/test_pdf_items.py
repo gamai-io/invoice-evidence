@@ -42,6 +42,24 @@ def _pdf(path: pathlib.Path, pages: list[list[tuple]]) -> pathlib.Path:
     return path
 
 
+def _text_pdf(path: pathlib.Path, lines: list[str]) -> pathlib.Path:
+    """A monospaced page so `pdftotext -layout` keeps the column positions the real exports have."""
+    from reportlab.pdfgen import canvas
+    c = canvas.Canvas(str(path), pagesize=(595, 842))
+    c.setFont("Courier", 8)
+    top = 780
+    for line in lines:
+        c.drawString(25, top, line)
+        top -= 11
+        if top < 40:
+            c.showPage()
+            c.setFont("Courier", 8)
+            top = 780
+    c.showPage()
+    c.save()
+    return path
+
+
 @unittest.skipUnless(HAVE_REPORTLAB, "reportlab is a test-only dependency")
 class ExtractItems(unittest.TestCase):
     def setUp(self):
@@ -134,6 +152,130 @@ class ExtractItems(unittest.TestCase):
 
     def test_missing_file_returns_no_items(self):
         self.assertEqual(pdf_items.extract_items(self.dir / "nope.pdf"), [])
+
+
+@unittest.skipUnless(HAVE_REPORTLAB, "reportlab is a test-only dependency")
+class DiscountsCurrencyAndWrappedRows(unittest.TestCase):
+    """RABAT_CURRENCY_V1 (2026-12-04): the ten text-layer files that produced no row.
+
+    Each case is a real document shape. A row is still accepted only when the document's own printed numbers prove
+    it; when the proof is missing the row stays out, because a ledger line that was guessed is worse than none.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = pathlib.Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_rabat_percent_column_is_applied(self):
+        # gama10: 15 x 260,76 = 3.911,40; rabat 3,0 % = 117,35; net 3.794,18. Both printed numbers agree with the
+        # base, so the row is proven - and the gross 4.439,20 must not be taken as the line total.
+        path = _text_pdf(self.dir / "rabat.pdf", [
+            "Red Naziv                    Jm   Kolicina   Cijena  Rabat %  Rabat iznos   Vrijednost bez PDV   PDV",
+            "1   Aqualux tem. za metal    KOM     15,00    260,76      3,0       117,35              3794,18    645,01",
+            "Ukupan iznos bez PDV 3.794,18",
+        ])
+        items = pdf_items.extract_items(path)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["qty"], 15.0)
+        self.assertAlmostEqual(items[0]["unit_price"], 260.76, places=2)
+        self.assertAlmostEqual(items[0]["line_total"], 3794.18, places=2)
+        self.assertTrue(pdf_items.extract(path, net_total=3794.18)["items_reconcile"])
+
+    def test_signed_discount_row_is_accepted(self):
+        path = _text_pdf(self.dir / "signed.pdf", ["Artikal                2    100,00     -20,00     180,00"])
+        items = pdf_items.extract_items(path)
+        self.assertEqual(len(items), 1)
+        self.assertAlmostEqual(items[0]["line_total"], 180.0, places=2)
+
+    def test_discount_header_without_a_printed_discount_invents_nothing(self):
+        # 2 x 100 = 200 and the amount is 180: the 20 is *not* printed anywhere, so the row is a wrong total, not a
+        # proven discount. The header alone is not evidence.
+        path = _text_pdf(self.dir / "header-only.pdf", [
+            "Naziv                    Kolicina   Cijena   Rabat   Iznos",
+            "Artikal                     2        100,00            180,00",
+        ])
+        self.assertEqual(pdf_items.extract_items(path), [])
+
+    def test_gross_row_is_read_only_when_it_reconciles_with_the_net(self):
+        # OLX predracun: the only printed amount is 59,00 = 50,43 x 1,17 ("Iznos sa PDV-om"), the net 50,43 is
+        # printed in the totals block. The strict pass keeps refusing it; the second pass accepts it only because
+        # 1 x 50,43 is exactly the document's own net.
+        path = _text_pdf(self.dir / "olx.pdf", [
+            "Naziv usluge                    Kolicina   Cijena   Popust   Iznos sa PDV-om",
+            "Bronze OLX shop                     1      50.43       0%            59.00",
+            "Sveukupno bez PDV (KM):   50.43",
+            "Iznos PDV (17%) (KM):      8.57",
+            "Sveukupno sa PDV (17%):   59.00",
+        ])
+        self.assertEqual(pdf_items.extract_items(path), [])          # strict pass: 50,43 is not printed in the row
+        result = pdf_items.extract(path, net_total=50.43)
+        self.assertEqual(len(result["items"]), 1)
+        self.assertAlmostEqual(result["items"][0]["line_total"], 50.43, places=2)
+        self.assertTrue(result["items_reconcile"])
+
+    def test_gross_row_that_does_not_reconcile_stays_out(self):
+        path = _text_pdf(self.dir / "olx-wrong-net.pdf", [
+            "Naziv usluge                    Kolicina   Cijena   Popust   Iznos sa PDV-om",
+            "Bronze OLX shop                     1      50.43       0%            59.00",
+            "Sveukupno bez PDV (KM):   40.00",
+        ])
+        result = pdf_items.extract(path, net_total=40.0)
+        self.assertEqual(result["items"], [])
+        self.assertEqual(result["items_confidence"], "none")
+
+    def test_dollar_rows_are_read(self):
+        path = _text_pdf(self.dir / "usd.pdf", [
+            "Description                                 Qty   Unit price      Amount",
+            "Plugsky Scale                                 1     $120.00      $120.00",
+            "Subtotal                                                   $120.00",
+        ])
+        items = pdf_items.extract_items(path)
+        self.assertEqual(len(items), 1)
+        self.assertAlmostEqual(items[0]["unit_price"], 120.0, places=2)
+        self.assertAlmostEqual(items[0]["line_total"], 120.0, places=2)
+
+    def test_euro_suffix_is_read(self):
+        path = _text_pdf(self.dir / "eur.pdf", ["Artikal                3     10,00 EUR     30,00 EUR"])
+        items = pdf_items.extract_items(path)
+        self.assertEqual(len(items), 1)
+        self.assertAlmostEqual(items[0]["line_total"], 30.0, places=2)
+
+    def test_two_currencies_in_one_document_are_refused(self):
+        # A ledger cannot add KM and dollars: the file contributes no rows at all, even though each row is
+        # arithmetically correct on its own.
+        path = _text_pdf(self.dir / "mixed.pdf", [
+            "Artikal A              1    20,00 KM      20,00 KM",
+            "Artikal B              1    $30.00        $30.00",
+        ])
+        self.assertEqual(pdf_items.extract_items(path), [])
+
+    def test_three_decimal_amounts_are_read(self):
+        path = _text_pdf(self.dir / "three-dec.pdf", ["Dio                    1     120,500      120,500"])
+        items = pdf_items.extract_items(path)
+        self.assertEqual(len(items), 1)
+        self.assertAlmostEqual(items[0]["line_total"], 120.5, places=2)
+
+    def test_wrapped_description_is_joined_to_its_row(self):
+        path = _text_pdf(self.dir / "wrapped.pdf", [
+            "1   Crijevo za pjeskarenje 19x7        10    20,00     200,00",
+            "    Abrazivno crijevo, rola od metala",
+            "2   Dizna                              1     160,00    160,00",
+        ])
+        items = pdf_items.extract_items(path)
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0]["name"], "Crijevo za pjeskarenje 19x7 Abrazivno crijevo, rola od metala")
+        self.assertEqual(items[1]["name"], "Dizna")
+        self.assertAlmostEqual(items[0]["line_total"], 200.0, places=2)
+
+    def test_a_line_without_numbers_is_not_an_item(self):
+        path = _text_pdf(self.dir / "prose.pdf", [
+            "Dana 15.11.2023 u iznosu od 2100KM.",
+            "Za masinu MARK X i servis u GAMA TRADE DOO Usora Zabljak bb",
+        ])
+        self.assertEqual(pdf_items.extract_items(path), [])
 
 
 class ReconcileArithmetic(unittest.TestCase):

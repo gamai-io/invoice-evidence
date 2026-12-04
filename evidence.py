@@ -9,6 +9,11 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+# HISTORY_V1: the "same invoice, different month" lookup reuses the batch duplicate rules, so an invoice that is
+# already in the store is found with exactly the same normalisation the in-batch check uses. Imported instead of
+# copied: two normalisers would drift and one of them would start missing invoices.
+import checks
+
 DB = Path(os.getenv("EVIDENCE_DB", "db/evidence.sqlite3"))
 
 
@@ -134,6 +139,79 @@ def verify_chain() -> tuple[bool, int | None]:
             return False, int(item_id)
         prev = chain
     return True, None
+
+
+def _public_row(row: tuple) -> dict[str, Any]:
+    """One stored record as a dict, with the file name the payload carries (or `evidence#<id>` when it does not).
+
+    Old rows were written before the payload kept a `file` field; they still identify the document by id, and a
+    caller must never be handed `None` as "where this was seen before".
+    """
+    item_id, created, kind, digest, source, payload_text, verdict = row
+    try:
+        payload = json.loads(payload_text) if payload_text else {}
+    except (TypeError, ValueError):
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    return {
+        "id": int(item_id),
+        "created": created,
+        "kind": kind,
+        "sha256": digest,
+        "source": source,
+        "verdict": verdict,
+        "payload": payload,
+        "file": str(payload.get("file") or "") or f"evidence#{int(item_id)}",
+    }
+
+
+def _payload_fields(payload: dict[str, Any]) -> tuple[str, str]:
+    """(supplier, invoice_no) from a stored payload, whether it is nested under `extracted` or flat."""
+    extracted = payload.get("extracted")
+    if not isinstance(extracted, dict):
+        extracted = payload
+    return str(extracted.get("supplier") or ""), str(extracted.get("invoice_no") or "")
+
+
+def _matching_rows(where: str, params: tuple) -> list[dict[str, Any]]:
+    c = _conn()
+    rows = c.execute(
+        "SELECT id, created, kind, sha256, source, payload, verdict FROM evidence "
+        + (f"WHERE {where} " if where else "") + "ORDER BY id",
+        params,
+    ).fetchall()
+    return [_public_row(row) for row in rows]
+
+
+def find_by_key(supplier: Any, invoice_no: Any) -> list[dict[str, Any]]:
+    """Earlier records with the same normalised (supplier, invoice number), oldest first.
+
+    The key is built by `checks._norm_text` / `checks._norm_invoice` - the same functions `find_duplicates` uses,
+    so "Žabljak" matches "Zabljak" and "214/26" does not match "214-26" exactly as in the in-batch check. A record
+    with no readable number cannot be matched by key and is skipped, again like `find_duplicates`.
+    """
+    number = checks._norm_invoice(invoice_no)
+    if not number:
+        return []
+    wanted_supplier = checks._norm_text(supplier)
+    matches: list[dict[str, Any]] = []
+    for record in _matching_rows("", ()):
+        got_supplier, got_number = _payload_fields(record["payload"])
+        if checks._norm_invoice(got_number) != number:
+            continue
+        if checks._norm_text(got_supplier) != wanted_supplier:
+            continue
+        matches.append(record)
+    return matches
+
+
+def find_by_sha(sha256: Any) -> list[dict[str, Any]]:
+    """Earlier records with the same SHA-256, oldest first (identical bytes are the same document)."""
+    digest = str(sha256 or "").strip().lower()
+    if not digest:
+        return []
+    return _matching_rows("sha256=?", (digest,))
 
 
 def chain_status() -> dict:

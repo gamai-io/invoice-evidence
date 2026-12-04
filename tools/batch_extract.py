@@ -189,12 +189,50 @@ def exit_code(summary: dict) -> int:
     return 0
 
 
+def _previous_record(entry: dict) -> dict | None:
+    """The earliest stored record for the same document, or None. Called before this run writes anything.
+
+    Identical bytes win over an equal number: the SHA-256 is exact, while (supplier, invoice_no) is a readable
+    match that can survive a rescan. Both use the batch duplicate rules, so "the same invoice last month" is
+    decided exactly like "the same invoice twice in this folder".
+    """
+    import evidence  # imported here: a batch run without --store never touches the database
+
+    same_bytes = evidence.find_by_sha(entry.get("sha256"))
+    if same_bytes:
+        return same_bytes[0]
+    data = entry.get("data") or {}
+    same_number = evidence.find_by_key(data.get("supplier"), data.get("invoice_no"))
+    return same_number[0] if same_number else None
+
+
+def _mark_previous_run_duplicates(entries: list[dict]) -> None:
+    """Flag documents already in the store, before this run writes its own rows.
+
+    The snapshot is taken first on purpose: rows written by this run must not make the next file in the same
+    folder look like a previous month. In-batch duplicates stay with `checks.find_duplicates`, so the two
+    counters do not overlap.
+    """
+    for entry in entries:
+        prior = _previous_record(entry)
+        if prior is None:
+            continue
+        entry["duplicate_of"] = prior["file"]
+        entry["duplicate_previous_run"] = True
+        if "duplicate" not in entry["problems"]:
+            entry["problems"].append("duplicate")
+
+
 def _store_evidence(entry: dict) -> None:
     """Write an evidence row so the CSV row has a token the /verify page can open."""
     import evidence  # imported here: a batch run without --store never touches the database
 
     data = entry.get("data") or {}
     payload = {
+        # HISTORY_V1: the stored row names its file and, when this document is already in the store, the record it
+        # matches, so /verify and the next run can both say "seen before" without guessing from an id alone.
+        "file": entry.get("file") or Path(entry.get("path") or "").name,
+        "duplicate_of": entry.get("duplicate_of") or "",
         "extracted": {
             "supplier": data.get("supplier") or "",
             "invoice_no": data.get("invoice_no") or "",
@@ -206,7 +244,7 @@ def _store_evidence(entry: dict) -> None:
         },
         "problems": list(entry.get("problems") or []),
         "rule_problems": list(entry.get("rule_problems") or []),
-        "computed": bool((data.get("_computed") or {})),
+        "computed": bool(data.get("_computed") or {}),
     }
     try:
         raw = Path(entry["path"]).read_bytes()
@@ -229,14 +267,18 @@ def run(targets: Iterable[str | Path], out_dir: str | Path = "out", rules: dict 
     files = collect(targets)
     entries = [process_file(path, rules=rules, lang=lang) for path in files]
     if store:
+        _mark_previous_run_duplicates(entries)
         for entry in entries:
             _store_evidence(entry)
     # DUPLICATES_V1: the same document twice in a folder is the bookkeeper's most common problem. The group key is
     # (supplier, invoice_no) and falls back to the file hash; the first occurrence stays clean, the rest are marked.
-    for _key, _indices in checks.find_duplicates(entries).items():
+    # A record already matched against a previous run keeps that earlier name: both are true, and the older one is
+    # the payment that matters.
+    for _indices in checks.find_duplicates(entries).values():
         _first = _indices[0]
         for _index in _indices[1:]:
-            entries[_index]["duplicate_of"] = entries[_first].get("file", "")
+            if not entries[_index].get("duplicate_of"):
+                entries[_index]["duplicate_of"] = entries[_first].get("file", "")
             if "duplicate" not in entries[_index]["problems"]:
                 entries[_index]["problems"].append("duplicate")
     elapsed = round(time.time() - started, 2)
@@ -263,6 +305,9 @@ def run(targets: Iterable[str | Path], out_dir: str | Path = "out", rules: dict 
         "items_found": sum(1 for e in entries if e.get("items_parsed")),
         "items_reconciled": sum(1 for e in entries if e.get("items_reconcile")),
         "items_rows": sum(len(e.get("items_parsed") or []) for e in entries),
+        # HISTORY_V1: documents already in the evidence store from an earlier batch (last week, last month).
+        # Always present so a reader can compare runs; it is 0 when --store is off, because nothing was looked up.
+        "duplicates_previous_runs": sum(1 for e in entries if e.get("duplicate_previous_run")),
         "elapsed_s": elapsed,
         "sha256": {e["file"]: e["sha256"] for e in entries},
     }
@@ -287,6 +332,7 @@ def main(argv: list[str] | None = None) -> int:
     code = exit_code(summary)
     print(f"{summary['files']} files: {summary['verified']} verified, {summary['unverified']} unverified, "
           f"{summary['no_totals']} without a totals block, {summary['errors']} errors, "
+          f"{summary['duplicates_previous_runs']} already in the store, "
           f"{summary['items_found']} with items ({summary['items_reconciled']} reconciled), "
           f"{summary['elapsed_s']:.2f}s -> {args.out}/out.csv")
     return code

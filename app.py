@@ -171,7 +171,9 @@ def _verify_model(token: str) -> dict:
             "source": "",
         }
     payload = row["payload"] if isinstance(row["payload"], dict) else {}
-    extracted = payload.get("extracted") if isinstance(payload.get("extracted"), dict) else {}
+    # Records written by the extractor keep the fields under "extracted"; a record stored flat (or by an older
+    # caller) still has the same keys at the top level, so fall back instead of showing dashes.
+    extracted = payload.get("extracted") if isinstance(payload.get("extracted"), dict) else payload
     problems = [_problem_text(p) for p in (payload.get("problems") or [])]
     problems += [_problem_text(p) for p in (payload.get("rule_problems") or [])]
     verdict = row["verdict"]

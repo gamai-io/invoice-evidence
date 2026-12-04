@@ -4,3 +4,5 @@ httpx==0.28.1
 python-multipart==0.0.33
 pillow==13.0.0
 numpy==2.4.6
+reportlab==5.0.1
+qrcode==8.2

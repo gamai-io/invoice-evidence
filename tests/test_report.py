@@ -473,3 +473,19 @@ class Cli(ReportBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BatchFolderInput(unittest.TestCase):
+    """Pointing the CLI at a batch output directory must read it, not re-run the extractor over nothing."""
+
+    def test_directory_with_out_jsonl_is_read_directly(self):
+        import tempfile
+        from tools import monthly_report
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = {"file": "a.pdf", "sha256": "0" * 64, "verdict": "verified",
+                     "data": {"supplier": "X", "invoice_no": "1", "date": "2021-09-15",
+                              "net_total": "10.00", "vat": "1.70", "total": "11.70"}}
+            (pathlib.Path(tmp) / "out.jsonl").write_text(json.dumps(entry) + "\n", encoding="utf-8")
+            rows = monthly_report.load_entries(tmp)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["file"], "a.pdf")

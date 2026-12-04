@@ -3,7 +3,7 @@
 
 This is the missing caller behind the site's "monthly PDF report for accounting" promise. It adds no reader and no
 gate of its own: a folder of PDFs goes through `tools/batch_extract.py` exactly like the CSV export, and an
-existing `out.jsonl` is read as-is. `reportlab` is optional; without it the HTML is still written and the CLI says
+existing `out.jsonl` is read as-is. `reportlab` is installed by requirements.txt; if it is missing the HTML is still written and the CLI says
 plainly that the PDF was skipped.
 
     python3 tools/monthly_report.py /tmp/btout/out.jsonl --month 2026-11
@@ -52,6 +52,9 @@ def load_entries(source: str | Path, workdir: str | Path | None = None,
                  rules: dict | None = None, lang: str = "bos") -> list[dict[str, Any]]:
     """`out.jsonl`, `out.json`, or a folder of PDFs (through tools/batch_extract, same path as the CSV export)."""
     path = Path(source)
+    if path.is_dir() and (path / "out.jsonl").is_file():
+        # a batch output directory is the common case; reading it beats re-running the extractor over nothing
+        return read_jsonl(path / "out.jsonl")
     if path.is_dir():
         out_dir = Path(workdir) if workdir else Path(tempfile.mkdtemp(prefix="monthly-report-"))
         batch_extract.run([path], out_dir=out_dir, rules=rules, lang=lang)

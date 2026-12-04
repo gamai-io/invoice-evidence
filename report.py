@@ -1,9 +1,9 @@
 """Monthly PDF/HTML report for the bookkeeper: one self-contained file per month.
 
 The site promised a "monthly PDF report for accounting" and nothing produced it. This module builds the HTML that
-the promise is actually about; the PDF is an optional rendering of the same data when `reportlab` happens to be
-installed. `reportlab` is **not** a requirement: without it `to_pdf()` returns None and the CLI says so, because a
-missing optional package must never turn a report run into a crash.
+the promise is actually about; the PDF is the same data rendered with `reportlab`, which is listed in
+requirements.txt so the PDF exists on every install. `to_pdf()` still returns None when the module cannot be imported (a broken
+environment), because a missing package must never turn a report run into a crash.
 
 Design rules, taken from the CSV/XML exports so the three cannot disagree:
 

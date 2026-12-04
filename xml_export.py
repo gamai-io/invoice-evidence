@@ -83,6 +83,9 @@ def _add_totals(invoice: ET.Element, entry: Mapping[str, Any], data: Mapping[str
     rate = _number(_pick(entry, data, "vat_rate"))
     if rate is None and vat is not None:
         rate = str(DEFAULT_VAT_RATE.quantize(CENT, rounding=decimal.ROUND_HALF_UP))
+    source = _text(data.get("vat_rate_source"))
+    if source:
+        attrs["vat_rate_source"] = source
     if net is not None:
         attrs["net"] = net
     if vat is not None:

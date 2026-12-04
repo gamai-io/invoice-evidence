@@ -257,3 +257,14 @@ class IbanAttribute(unittest.TestCase):
                     "data": {"supplier": "X", "net_total": "10", "vat": "1.7", "total": "11.7"}}]
         root = ET.fromstring(xml_export.to_xml(entries, {"generated": "t"}))
         self.assertIsNone(root[0].get("iban"))
+
+
+class VatRateSourceAttribute(unittest.TestCase):
+    def test_totals_carry_where_the_rate_came_from(self):
+        import xml.etree.ElementTree as ET
+        entries = [{"file": "a.pdf", "sha256": "x", "verdict": "verified",
+                    "data": {"supplier": "X", "net_total": "100", "vat": "0", "total": "100",
+                             "vat_rate": 0.0, "vat_rate_source": "printed"}}]
+        root = ET.fromstring(xml_export.to_xml(entries, {"generated": "t"}))
+        totals = root[0].find("totals")
+        self.assertEqual(totals.get("vat_rate_source"), "printed")

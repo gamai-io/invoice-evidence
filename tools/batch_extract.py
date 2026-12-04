@@ -38,7 +38,7 @@ import supplier_rules
 COLUMNS = [
     "file", "supplier", "invoice_no", "duplicate_of", "date", "currency", "iban", "iban_ok",
     "line_desc", "qty", "unit_price", "line_total",
-    "net", "vat_rate", "vat", "total", "verdict", "problems",
+    "net", "vat_rate", "vat_rate_source", "vat", "total", "verdict", "problems",
 ]
 VAT_RATE = 0.17
 MONEY_KEYS = ("net_total", "vat", "total")
@@ -151,6 +151,7 @@ def _header(data: dict) -> dict:
         # the printed rate wins: a 0% export must not be written as 17% just because BiH is the default
         "vat_rate": _rate(data.get("vat_rate") if data.get("vat_rate") is not None else VAT_RATE)
         if data.get("vat") is not None else "",
+        "vat_rate_source": data.get("vat_rate_source") or "",
         "vat": _number(data.get("vat")),
         "total": _number(data.get("total")),
     }

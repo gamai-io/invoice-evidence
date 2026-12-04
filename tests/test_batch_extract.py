@@ -265,3 +265,19 @@ class IbanColumns(unittest.TestCase):
         row = batch_extract.csv_rows(entry)[0]
         self.assertEqual(row["iban"], "")
         self.assertEqual(row["iban_ok"], "")
+
+
+class VatRateSource(unittest.TestCase):
+    """The export must say whether the rate was printed or assumed."""
+
+    def test_printed_rate_is_named(self):
+        entry = {"file": "a.pdf", "verdict": "verified",
+                 "data": {"supplier": "X", "net_total": "100", "vat": "0", "total": "100",
+                          "vat_rate": 0.0, "vat_rate_source": "printed"}}
+        self.assertEqual(batch_extract.csv_rows(entry)[0]["vat_rate_source"], "printed")
+
+    def test_default_rate_is_named(self):
+        entry = {"file": "a.pdf", "verdict": "verified",
+                 "data": {"supplier": "X", "net_total": "100", "vat": "17", "total": "117",
+                          "vat_rate": 0.17, "vat_rate_source": "default"}}
+        self.assertEqual(batch_extract.csv_rows(entry)[0]["vat_rate_source"], "default")

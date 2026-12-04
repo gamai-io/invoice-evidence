@@ -179,7 +179,11 @@ def extract_any(path: str | Path, lang: str = "bos") -> tuple[dict, str, str]:
             fields, source = {}, "columns-failed"
         if fields.get("total") is not None and fields.get("net_total") is not None \
                 and fields.get("vat") is not None:
-            return fields, "", source
+            # COLUMNS_TEXT_V1 (2026-12-04): the column reader returns exact numbers but drops the page text, and
+            # the gate now needs the rate the document prints ("MwSt 0%") to decide what the numbers mean. The
+            # text was already what the fallback path reads; returning it costs one pdftotext call and is what
+            # lets the gate see the printed rate on a born-digital invoice instead of assuming 17%.
+            return fields, pdf_text(source_path), source
         text = pdf_text(source_path)
         parsed = parse(text)
         if parsed.get("total") is not None and (parsed.get("net_total") is not None

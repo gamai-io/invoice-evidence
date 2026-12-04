@@ -136,10 +136,17 @@ class UploadSniffing(unittest.TestCase):
         self.assertIn("unsupported", response.json()["error"].lower())
 
     def test_png_is_accepted(self):
+        from unittest import mock
         from fastapi.testclient import TestClient
-        import app
+        import app, meta_adapter
+
+        def refuse(_data):
+            raise meta_adapter.VisionUnavailable("no model in this test")
+
         png = (b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
         client = TestClient(app.app)
-        response = client.post("/api/invoice", files={"file": ("x.png", png, "image/png")})
-        # a fake PNG reaches the extractor and fails there; what matters is that it was not refused as a type
+        with mock.patch.object(app.invoice_extract, "extract", side_effect=refuse):
+            response = client.post("/api/invoice", files={"file": ("x.png", png, "image/png")})
+        # the type check passed, so the request reached the extractor and stopped at the missing model
         self.assertNotEqual(response.status_code, 400)
+        self.assertEqual(response.status_code, 503)

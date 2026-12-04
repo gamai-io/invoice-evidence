@@ -220,3 +220,22 @@ class BatchEvidenceStore(unittest.TestCase):
                 self.assertFalse(evidence.DB.exists())
             finally:
                 evidence.DB = old_db
+
+
+class PrintedVatRate(unittest.TestCase):
+    """The CSV must show the rate that was printed, not the BiH default."""
+
+    def test_zero_rate_is_written_as_zero(self):
+        entry = {"file": "a.pdf", "verdict": "verified",
+                 "data": {"supplier": "X", "invoice_no": "1", "net_total": "100.00", "vat": "0.00",
+                          "total": "100.00", "vat_rate": 0.0, "currency": "EUR"}}
+        row = batch_extract.csv_rows(entry)[0]
+        self.assertEqual(row["vat_rate"], "0.00")
+        self.assertEqual(row["net"], "100")
+
+    def test_missing_rate_falls_back_to_the_bih_default(self):
+        entry = {"file": "a.pdf", "verdict": "verified",
+                 "data": {"supplier": "X", "invoice_no": "1", "net_total": "100.00", "vat": "17.00",
+                          "total": "117.00"}}
+        row = batch_extract.csv_rows(entry)[0]
+        self.assertEqual(row["vat_rate"], "0.17")

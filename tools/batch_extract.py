@@ -44,6 +44,16 @@ VAT_RATE = 0.17
 MONEY_KEYS = ("net_total", "vat", "total")
 
 
+def _rate(value: Any) -> str:
+    """A tax rate as two decimals, so 0% reads as 0.00 next to 0.17 instead of 0 next to 0.17."""
+    if value is None or value == "":
+        return ""
+    try:
+        return f"{float(value):.2f}"
+    except (TypeError, ValueError):
+        return str(value)
+
+
 def _number(value: Any) -> str:
     """A printed amount as a cell: keep up to four decimals, drop the noise zero, never invent a value."""
     if value is None or value == "":
@@ -135,7 +145,9 @@ def _header(data: dict) -> dict:
         "date": data.get("date") or "",
         "currency": data.get("currency") or "",
         "net": _number(data.get("net_total")),
-        "vat_rate": _number(VAT_RATE) if data.get("vat") is not None else "",
+        # the printed rate wins: a 0% export must not be written as 17% just because BiH is the default
+        "vat_rate": _rate(data.get("vat_rate") if data.get("vat_rate") is not None else VAT_RATE)
+        if data.get("vat") is not None else "",
         "vat": _number(data.get("vat")),
         "total": _number(data.get("total")),
     }

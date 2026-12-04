@@ -281,3 +281,20 @@ class VatRateSource(unittest.TestCase):
                  "data": {"supplier": "X", "net_total": "100", "vat": "17", "total": "117",
                           "vat_rate": 0.17, "vat_rate_source": "default"}}
         self.assertEqual(batch_extract.csv_rows(entry)[0]["vat_rate_source"], "default")
+
+
+class OcrTimeout(unittest.TestCase):
+    """A busy host is not a broken document."""
+
+    def test_timeout_becomes_unverified_with_a_reason(self):
+        import subprocess
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = pathlib.Path(tmp) / "a.pdf"
+            pdf.write_bytes(b"%PDF-1.4 dummy")
+            with mock.patch.object(batch_extract.ocr_adapter, "extract_any",
+                                   side_effect=subprocess.TimeoutExpired(cmd="tesseract", timeout=120)):
+                entry = batch_extract.process_file(pdf)
+        self.assertEqual(entry["verdict"], "unverified")
+        self.assertEqual(entry["source"], "timeout")
+        self.assertTrue(any("timed out" in p for p in entry["problems"]))

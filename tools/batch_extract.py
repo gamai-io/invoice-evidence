@@ -17,6 +17,7 @@ import argparse
 import csv
 import hashlib
 import json
+import subprocess
 import sys
 import time
 from collections.abc import Iterable
@@ -98,6 +99,13 @@ def process_file(path: Path, rules: dict | None = None, lang: str = "bos") -> di
 
     try:
         fields, _text, source = ocr_adapter.extract_any(path, lang=lang)
+    except subprocess.TimeoutExpired as exc:
+        # A timeout is the machine being busy, not the document being broken. It goes to a human with the
+        # reason, and the run keeps a separate count, instead of turning into an extraction error.
+        entry["verdict"] = "unverified"
+        entry["problems"] = [f"ocr: timed out after {getattr(exc, 'timeout', '?')}s - try again on a quieter host"]
+        entry["source"] = "timeout"
+        return entry
     except Exception as exc:  # noqa: BLE001 - OcrUnavailable, a broken raster, anything the reader refuses
         entry["problems"] = [f"{type(exc).__name__}: {exc}"][:1]
         entry["source"] = "error"

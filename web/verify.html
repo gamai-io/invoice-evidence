@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="bs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Provjera dokumenta — gamAI Floor Copilot</title>
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --line:#30363d; --txt:#c9d1d9; --muted:#8b949e;
+          --ok:#3fb950; --bad:#f85149; --acc:#58a6ff; --warn:#d29922; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--txt); }
+  header { padding:18px 22px; border-bottom:1px solid var(--line); }
+  h1 { margin:0; font-size:19px; } h1 span { color:var(--acc); }
+  main { max-width:820px; margin:0 auto; padding:22px; display:grid; gap:16px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  h2 { margin:0 0 10px; font-size:15px; }
+  .label { margin:0; color:var(--muted); font-size:13px; text-transform:uppercase; letter-spacing:.08em; }
+  .big { margin:4px 0 8px; font-size:44px; font-weight:800; line-height:1.05; letter-spacing:.02em; }
+  .sub { margin:0; color:var(--txt); }
+  section.ok .big { color:var(--ok); }
+  section.bad .big { color:var(--bad); }
+  section.unknown .big { color:var(--warn); }
+  dl { margin:0; display:grid; gap:8px; }
+  .row { display:grid; grid-template-columns:180px 1fr; gap:12px; border-bottom:1px solid var(--line); padding-bottom:8px; }
+  .row:last-child { border-bottom:0; padding-bottom:0; }
+  dt { color:var(--muted); } dd { margin:0; overflow-wrap:anywhere; }
+  dd.hash { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px; }
+  .problems ul { margin:0; padding-left:20px; } .problems li { margin:4px 0; }
+  .note p { margin:0 0 8px; font-size:15px; font-weight:600; }
+  .note .muted, p.muted { margin:0; color:var(--muted); font-size:13px; }
+  footer { max-width:820px; margin:0 auto; padding:0 22px 26px; color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<header><h1>gamAI <span>Floor Copilot</span> — provjera dokumenta</h1></header>
+<main>
+  <section class="status {{STATUS_CLASS}}">
+    <p class="label">Status zapisa</p>
+    <p class="big">{{STATUS}}</p>
+    <p class="sub">{{SUMMARY}}</p>
+  </section>
+
+  <section>
+    <h2>Podaci iz zapisa</h2>
+    <dl>
+      {{FIELDS}}
+    </dl>
+  </section>
+
+  {{PROBLEMS}}
+
+  <section class="note">
+    <p>Ova stranica provjerava zapis, ne originalni papir.</p>
+    <p class="muted">{{FOOTER}}</p>
+  </section>
+</main>
+<footer>SHA-256 pokriva skenirani fajl; zapis se ne mijenja nakon unosa.</footer>
+</body>
+</html>

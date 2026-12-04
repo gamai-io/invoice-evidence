@@ -24,12 +24,18 @@ def _conn() -> sqlite3.Connection:
             source TEXT,
             payload TEXT,
             verdict TEXT NOT NULL,
-            token TEXT
+            token TEXT,
+            prev_chain TEXT,
+            chain TEXT
         )"""
     )
     cols = {row[1] for row in c.execute("PRAGMA table_info(evidence)")}
     if "token" not in cols:
         c.execute("ALTER TABLE evidence ADD COLUMN token TEXT")
+    if "prev_chain" not in cols:
+        c.execute("ALTER TABLE evidence ADD COLUMN prev_chain TEXT")
+    if "chain" not in cols:
+        c.execute("ALTER TABLE evidence ADD COLUMN chain TEXT")
     c.commit()
     return c
 
@@ -46,13 +52,47 @@ def add(kind: str, data: bytes, payload: dict[str, Any], verdict: str,
     enumeration of other users' uploads through /api/evidence/{id}.
     """
     token = secrets.token_urlsafe(12)
+    digest = sha256_bytes(data)
+    body = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     c = _conn()
+    # CHAIN_V1: every record commits to the one before it, so deleting or editing a row in the middle
+    # breaks the chain at that id instead of leaving the store looking consistent.
+    prev = c.execute("SELECT chain FROM evidence ORDER BY id DESC LIMIT 1").fetchone()
+    prev_chain = (prev[0] or "") if prev else ""
+    chain = sha256_bytes(("|".join([prev_chain, kind, digest, source or "", body, verdict, token])).encode("utf-8"))
     cur = c.execute(
-        "INSERT INTO evidence(kind, sha256, source, payload, verdict, token) VALUES (?,?,?,?,?,?)",
-        (kind, sha256_bytes(data), source, json.dumps(payload, ensure_ascii=False), verdict, token),
+        "INSERT INTO evidence(kind, sha256, source, payload, verdict, token, prev_chain, chain)"
+        " VALUES (?,?,?,?,?,?,?,?)",
+        (kind, digest, source, body, verdict, token, prev_chain, chain),
     )
     c.commit()
     return {"id": int(cur.lastrowid), "token": token}
+
+
+def get_by_token(token: str) -> dict[str, Any] | None:
+    """One lookup by the public token, which is what the QR on the paper points at.
+
+    Same shape as `get()`, but keyed by token alone: the verifier does not know the row id,
+    and a single SELECT keeps the public page from turning into an enumeration oracle.
+    """
+    if not token:
+        return None
+    c = _conn()
+    row = c.execute(
+        "SELECT id, created, kind, sha256, source, payload, verdict, token FROM evidence WHERE token=?",
+        (token,),
+    ).fetchone()
+    if not row:
+        return None
+    return {
+        "id": row[0],
+        "created": row[1],
+        "kind": row[2],
+        "sha256": row[3],
+        "source": row[4],
+        "payload": json.loads(row[5]),
+        "verdict": row[6],
+    }
 
 
 def get(item_id: int, token: str = "") -> dict[str, Any] | None:
@@ -72,3 +112,25 @@ def get(item_id: int, token: str = "") -> dict[str, Any] | None:
         "payload": json.loads(row[5]),
         "verdict": row[6],
     }
+
+
+def verify_chain() -> tuple[bool, int | None]:
+    """Recompute the chain and return (ok, first bad id).
+
+    A row whose stored digest does not match its fields is reported at that id. Rows written before
+    CHAIN_V1 have no digest; they are reported as the first gap rather than silently accepted.
+    """
+    c = _conn()
+    rows = c.execute(
+        "SELECT id, kind, sha256, source, payload, verdict, token, prev_chain, chain FROM evidence ORDER BY id"
+    ).fetchall()
+    prev = ""
+    for row in rows:
+        item_id, kind, digest, source, payload, verdict, token, prev_chain, chain = row
+        if not chain:
+            return False, int(item_id)
+        expected = sha256_bytes(("|".join([prev, kind, digest, source or "", payload or "", verdict, token or ""])).encode("utf-8"))
+        if chain != expected or (prev_chain or "") != prev:
+            return False, int(item_id)
+        prev = chain
+    return True, None

@@ -217,32 +217,49 @@ Measured today on the repository's own synthetic scans (11 clean, 4 planted defe
 defects caught, 0 false refusals, 3.0 s per invoice**. That is a regression check, not the pilot: the pilot needs
 real scans.
 
-## Batch mode (2026-12-04)
+## Batch mode (2026-12-04, extended 2026-12-05)
 
 A folder of PDFs in, one CSV a bookkeeper can open plus the record that backs it:
 
 ```bash
-python3 tools/batch_extract.py /root/work/invoices_real --out out/batch
-# 60 files: 35 verified, 25 unverified, 24 without a totals block, 0 errors, 211.62s -> out/batch/out.csv
+python3 tools/batch_extract.py /root/work/invoices_real --out out/batch --store
+# 60 files: 44 verified, 16 unverified, 15 without a totals block, 0 errors, 0 in the store, 581s
 ```
 
-Every file goes through the offline reader that until now nothing called: `ocr_adapter.extract_any()` (the PDF's
-own text layer first, plain text second, OCR of the first page last) and then the unchanged `invoice_extract.gate`.
-No API key, no vision model, no new dependency. The command writes:
+Numbers move with the host: the same corpus produced 42 verified while three OCR runs shared the CPU, and a
+tesseract timeout is now `unverified` with `ocr: timed out` rather than `error`, because a busy machine is not a
+broken document.
 
-- `out.csv` — **one row per line item**, so description, quantity, unit price and line total leave the evidence
-  payload and land where a bookkeeper works. An invoice whose layout yields no line items still gets one row with
-  the header fields and the verdict; a document that cannot be read gets one row with `verdict=error`.
-- `out.jsonl` — one JSON object per file: the gate's full result, the source used (`pdf-columns`, `pdf-text`,
-  `ocr`, `no-totals`), problems and SHA-256.
-- `summary.json` — file count, `verified`, `unverified`, `no_totals`, `errors`, elapsed seconds and the SHA-256 of
-  every input file.
+Every file goes through the offline reader (`ocr_adapter.extract_any()`: the PDF's own text layer first, plain
+text second, OCR of the page last, and a targeted totals pass for scans) and then the unchanged
+`invoice_extract.gate`. No API key and no vision model are needed. The command writes:
 
-Columns: `file, supplier, invoice_no, date, currency` are the header; `line_desc, qty, unit_price, line_total` are
-the item; `net, vat_rate, vat, total` are the money (17% is the only rate the gate applies, printed as `0.17`);
-`verdict` is `verified`, `unverified` or `error`; `problems` is the semicolon-joined reason, so an `unverified` row
-says why. When the document printed no totals block, the money cells stay empty rather than showing the gate's
-derived `0.00` — a delivery note is not a zero-euro invoice.
+- `out.csv` — one row per line item, so description, quantity, unit price and line total land where a bookkeeper
+  works. A document with no line items still gets one header row; an unreadable file gets one row with
+  `verdict=error`.
+- `out.jsonl` — one object per file: the gate's full result, the source used, problems, SHA-256 and, with
+  `--store`, the `/verify` token.
+- `summary.json` — counts, elapsed seconds, the SHA-256 of every input and, with `--store`, how many files were
+  already known from an earlier run.
+
+Columns: `file, doc_type, supplier, invoice_no, duplicate_of, date, currency, iban, iban_ok` are the header;
+`line_desc, qty, unit_price, line_total` the item; `net, vat_rate, vat_rate_source, vat, total` the money. The rate
+is the one the document prints (`0.00`, `0.17`, `0.19`…); 17 % is used only when no rate is printed, and
+`vat_rate_source` says which of the two happened. `verdict` is `verified`, `unverified` or `error`; `problems` is
+the semicolon-joined reason. Money cells stay empty when the document printed no totals block — a delivery note is
+not a zero-euro invoice.
+
+`doc_type` names what arrived: `invoice`, `delivery_note`, `offer`, `statement`, `receipt` or `unknown`, decided
+from printed keywords plus a totals block (line items rescue an invoice whose totals are computable). A ledger
+printout is reported as `not an invoice (statement)`, not as a failed invoice.
+
+Two ways to prove it still works:
+
+```bash
+python3 tools/selftest.py --files 3     # batch -> CSV -> XML -> HTML/PDF -> /verify -> chain, 13 checks
+python3 tools/measure_real.py /root/work/invoices_real --json-out before.json
+python3 tools/corpus_diff.py --before before.json --after after.json   # names every file that moved
+```
 
 Exit codes: `0` at least one verified and no read errors, `1` a file could not be read (or the folder was empty),
 `2` nothing verified. The gate and the "if it does not add up it is unverified" rule are untouched.

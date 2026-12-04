@@ -12,7 +12,7 @@ import tempfile
 import shutil
 import unittest
 
-HAVE_REPORTLAB = shutil.which("python3") is not None and __import__("importlib.util", fromlist=["x"]).find_spec("reportlab") is not None
+HAVE_REPORTLAB = shutil.which("pdftotext") is not None and shutil.which("python3") is not None and __import__("importlib.util", fromlist=["x"]).find_spec("reportlab") is not None
 
 from pdf_columns import _values, read_pdf
 

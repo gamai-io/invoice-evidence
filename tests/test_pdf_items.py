@@ -10,6 +10,7 @@ import importlib.util
 import pathlib
 import sys
 import tempfile
+import shutil
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -18,7 +19,8 @@ if str(ROOT) not in sys.path:
 
 import pdf_items
 
-HAVE_REPORTLAB = importlib.util.find_spec("reportlab") is not None
+HAVE_REPORTLAB = (importlib.util.find_spec("reportlab") is not None
+                  and shutil.which("pdftotext") is not None)  # the reader shells out to poppler
 
 COLUMNS = ((60, "left"), (330, "right"), (400, "right"), (470, "right"))
 

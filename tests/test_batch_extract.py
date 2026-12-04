@@ -13,6 +13,7 @@ import json
 import pathlib
 import sys
 import tempfile
+import shutil
 import unittest
 from unittest import mock
 
@@ -21,7 +22,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import batch_extract
 
-HAVE_REPORTLAB = importlib.util.find_spec("reportlab") is not None
+HAVE_REPORTLAB = (importlib.util.find_spec("reportlab") is not None
+                  and shutil.which("pdftotext") is not None)  # the extractor shells out to poppler
 
 
 def make_invoice(path: pathlib.Path, total: str = "8.959,16") -> pathlib.Path:

@@ -162,6 +162,14 @@ def invoice_element(entry: Mapping[str, Any]) -> ET.Element:
     _add_text(invoice, "invoice_no", _pick(entry, data, "invoice_no"))
     _add_text(invoice, "date", _pick(entry, data, "date"))
     _add_text(invoice, "currency", _pick(entry, data, "currency"))
+    iban = _text(data.get("iban")) or _first_iban(entry)
+    if iban:
+        invoice.set("iban", iban)
+        state = data.get("iban_ok")
+        if state is True:
+            invoice.set("iban_ok", "ok")
+        elif state is False:
+            invoice.set("iban_ok", "failed")
     _add_totals(invoice, entry, data)
     _add_items(invoice, entry)
     _add_problems(invoice, entry, verdict)
@@ -190,3 +198,9 @@ def to_xml(entries: Iterable[Mapping[str, Any]], meta: Mapping[str, Any] | None 
         ET.indent(root, space="  ")
     body = ET.tostring(root, encoding="utf-8", xml_declaration=False)
     return XML_DECLARATION + body + b"\n"
+
+
+def _first_iban(entry: Mapping[str, Any]) -> str:
+    """The IBAN as the batch record carries it, or "" when that build did not export it."""
+    value = entry.get("iban")
+    return _text(value) if value else ""

@@ -239,3 +239,21 @@ class ToolExportXml(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IbanAttribute(unittest.TestCase):
+    def test_iban_is_an_attribute_when_present(self):
+        import xml.etree.ElementTree as ET
+        entries = [{"file": "a.pdf", "sha256": "x", "verdict": "verified",
+                    "data": {"supplier": "X", "iban": "BA393383004890301385", "iban_ok": True,
+                             "net_total": "10", "vat": "1.7", "total": "11.7"}}]
+        root = ET.fromstring(xml_export.to_xml(entries, {"generated": "t"}))
+        self.assertEqual(root[0].get("iban"), "BA393383004890301385")
+        self.assertEqual(root[0].get("iban_ok"), "ok")
+
+    def test_no_iban_means_no_attribute(self):
+        import xml.etree.ElementTree as ET
+        entries = [{"file": "a.pdf", "sha256": "x", "verdict": "verified",
+                    "data": {"supplier": "X", "net_total": "10", "vat": "1.7", "total": "11.7"}}]
+        root = ET.fromstring(xml_export.to_xml(entries, {"generated": "t"}))
+        self.assertIsNone(root[0].get("iban"))

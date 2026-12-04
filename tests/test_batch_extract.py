@@ -239,3 +239,29 @@ class PrintedVatRate(unittest.TestCase):
                           "total": "117.00"}}
         row = batch_extract.csv_rows(entry)[0]
         self.assertEqual(row["vat_rate"], "0.17")
+
+
+class IbanColumns(unittest.TestCase):
+    """The gate decides iban_ok, but the bookkeeper also wants the number that was checked."""
+
+    def test_iban_from_printed_text_is_exported(self):
+        entry = {"file": "a.pdf", "verdict": "verified",
+                 "data": {"supplier": "X", "invoice_no": "1", "net_total": "10", "vat": "1.7",
+                          "total": "11.7", "raw_text": "Uplata na IBAN BA39 3383 0048 9030 1385",
+                          "iban_ok": True}}
+        row = batch_extract.csv_rows(entry)[0]
+        self.assertEqual(row["iban"], "BA393383004890301385")
+        self.assertEqual(row["iban_ok"], "ok")
+
+    def test_failed_iban_is_marked(self):
+        entry = {"file": "a.pdf", "verdict": "unverified",
+                 "data": {"supplier": "X", "raw_text": "IBAN BA39 3383 0048 9030 1386", "iban_ok": False}}
+        row = batch_extract.csv_rows(entry)[0]
+        self.assertEqual(row["iban_ok"], "failed")
+
+    def test_no_iban_leaves_both_cells_empty(self):
+        entry = {"file": "a.pdf", "verdict": "verified",
+                 "data": {"supplier": "X", "net_total": "10", "vat": "1.7", "total": "11.7", "raw_text": "nema"}}
+        row = batch_extract.csv_rows(entry)[0]
+        self.assertEqual(row["iban"], "")
+        self.assertEqual(row["iban_ok"], "")

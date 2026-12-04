@@ -62,6 +62,18 @@ def iban_ok(text: Any) -> tuple[bool | None, str]:
     return False, "IBAN %s fails mod-97 checksum" % normalised
 
 
+def find_iban(text: Any) -> str:
+    """The first printed IBAN that passes mod-97, normalised, or "" when there is none.
+
+    Used by the exports: the gate reports `iban_ok`, but a bookkeeper also wants the number it checked.
+    """
+    blob = str(text or "")
+    for _printed, normalised in _candidates(blob):
+        if mod97(normalised) == 1:
+            return normalised
+    return ""
+
+
 def _norm_text(value: Any) -> str:
     """Lower case, no diacritics, no punctuation: Žabljak and Zabljak are the same supplier."""
     decomposed = unicodedata.normalize("NFKD", str(value or ""))

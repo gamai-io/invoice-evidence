@@ -36,7 +36,7 @@ import supplier_rules
 # One row per line item. `vat_rate` is 0.17 because the gate is the BiH 17% rule; it is a column so the bookkeeper
 # sees the rate that was applied instead of having to trust a caption.
 COLUMNS = [
-    "file", "supplier", "invoice_no", "duplicate_of", "date", "currency",
+    "file", "supplier", "invoice_no", "duplicate_of", "date", "currency", "iban", "iban_ok",
     "line_desc", "qty", "unit_price", "line_total",
     "net", "vat_rate", "vat", "total", "verdict", "problems",
 ]
@@ -144,6 +144,9 @@ def _header(data: dict) -> dict:
         "invoice_no": data.get("invoice_no") or "",
         "date": data.get("date") or "",
         "currency": data.get("currency") or "",
+        # the gate decided iban_ok; the number itself comes from the text that reached it
+        "iban": checks.find_iban(data.get("raw_text") or data.get("iban") or ""),
+        "iban_ok": {True: "ok", False: "failed", None: ""}[data.get("iban_ok")],
         "net": _number(data.get("net_total")),
         # the printed rate wins: a 0% export must not be written as 17% just because BiH is the default
         "vat_rate": _rate(data.get("vat_rate") if data.get("vat_rate") is not None else VAT_RATE)

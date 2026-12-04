@@ -194,3 +194,22 @@ class VerifyPageTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RecordDetails(unittest.TestCase):
+    """The page names the document type and shows the IBAN the gate checked."""
+
+    def test_json_carries_doc_type_and_iban(self):
+        import os, tempfile, json
+        os.environ["EVIDENCE_DB"] = tempfile.mktemp(suffix=".sqlite3")
+        import importlib, evidence
+        importlib.reload(evidence)
+        from fastapi.testclient import TestClient
+        import app
+        rec = evidence.add("invoice", b"x", {"extracted": {"supplier": "X", "doc_type": "delivery_note",
+                                                          "iban": "BA393383004890301385", "iban_ok": True}},
+                           "unverified")
+        payload = TestClient(app.app).get("/verify/%s.json" % rec["token"]).json()
+        self.assertEqual(payload["doc_type"], "delivery_note")
+        self.assertEqual(payload["iban"], "BA393383004890301385")
+        self.assertTrue(payload["iban_ok"])

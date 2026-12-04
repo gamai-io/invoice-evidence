@@ -202,6 +202,9 @@ def _verify_model(token: str) -> dict:
         "invoice_no": str(extracted.get("invoice_no") or ""),
         "date": str(extracted.get("date") or ""),
         "kind": row["kind"],
+        "doc_type": str(extracted.get("doc_type") or ""),
+        "iban": str(extracted.get("iban") or ""),
+        "iban_ok": extracted.get("iban_ok"),
         "source": row["source"] or "",
     }
 
@@ -255,7 +258,10 @@ def _render_verify(model: dict, token: str) -> str:
             (f"Ukupno{currency}", _money(model["totals"]["total"])),
             ("SHA-256", model["sha256"] or "—"),
             ("Vrijeme zapisa (UTC)", model["created"] or "—"),
-            ("Tip", model["kind"] or "—"),
+            ("Dokument", model["doc_type"] or "—"),
+            ("IBAN", (model["iban"] or "—") + ("" if model["iban_ok"] is None else
+                                              (" (mod-97 ok)" if model["iban_ok"] else " (mod-97 FAILED)"))),
+            ("Tip zapisa", model["kind"] or "—"),
             ("Izvor", model["source"] or "—"),
         ]
         if model["totals"]["computed"]:

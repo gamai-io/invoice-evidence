@@ -151,6 +151,12 @@ def main(argv: list[str] | None = None) -> int:
     else:
         check("/verify answers 200", False, "no token")
 
+    # Second pass over the same bytes: the store must recognise them, and the chain must survive both writes.
+    again = batch_extract.run(sources, out_dir=tmp / "out2", store=True)
+    check("repeat run is flagged as duplicate", again.get("duplicates_previous_runs") == len(sources),
+          "duplicates=%s" % again.get("duplicates_previous_runs"))
+    check("chain valid after two runs", evidence.verify_chain() == (True, None))
+
     failed = [name for name, ok, _ in RESULTS if not ok]
     print("\n%d checks, %d failed" % (len(RESULTS), len(failed)))
     if failed:

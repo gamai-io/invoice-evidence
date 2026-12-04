@@ -410,29 +410,14 @@ def _ocr_words(image, lang: str, psm: int, timeout: float = 60.0,
 
 
 def otsu(image):
-    """Otsu threshold via PIL: ink and paper split by the histogram, no scipy, no numpy."""
-    histogram = image.histogram()[:256]
-    total = sum(histogram)
-    if not total:
-        return image
-    sum_all = sum(i * n for i, n in enumerate(histogram))
-    weight_back = 0
-    sum_back = 0
-    best_value, best_threshold = -1.0, 128
-    for threshold in range(256):
-        weight_back += histogram[threshold]
-        if not weight_back:
-            continue
-        weight_front = total - weight_back
-        if not weight_front:
-            break
-        sum_back += threshold * histogram[threshold]
-        mean_back = sum_back / weight_back
-        mean_front = (sum_all - sum_back) / weight_front
-        value = weight_back * weight_front * (mean_back - mean_front) ** 2
-        if value > best_value:
-            best_value, best_threshold = value, threshold
-    return image.point(lambda pixel: 255 if pixel > best_threshold else 0)
+    """Otsu threshold: ink and paper split by the page's own histogram.
+
+    The implementation now lives in `preprocess.binarize` (one copy, used by both the strip scan and the optional
+    preprocessing chain). Kept here as a name because the existing call sites and tests read `totals_ocr.otsu`.
+    """
+    from preprocess import binarize
+
+    return binarize(image)
 
 
 # ---------------------------------------------------------------- parsing a set of rows
@@ -515,7 +500,8 @@ def _candidates_from(rows: list[dict], width: float = 3000.0) -> list[tuple[dict
 
 
 def _strip_rows(image, top: float, line_height: float, lanes: tuple[str, ...],
-                deadline: float, trace: list, dpi: int | None = DEFAULT_DPI) -> list[list[dict]]:
+                deadline: float, trace: list, dpi: int | None = DEFAULT_DPI,
+                psm: int = 7) -> list[list[dict]]:
     """Re-read thin horizontal strips under the label row; one word list per strip.
 
     This is the step the page-wide pass cannot do: a value row inside a bordered table is read correctly only
@@ -539,7 +525,7 @@ def _strip_rows(image, top: float, line_height: float, lanes: tuple[str, ...],
         best: list[dict] | None = None
         for lang in lanes:
             try:
-                _text, strip_words = _ocr_words(strip, lang, psm=7,
+                _text, strip_words = _ocr_words(strip, lang, psm=psm,
                                                 timeout=max(5.0, deadline - time.monotonic()), dpi=dpi)
             except Exception:                          # noqa: BLE001 - one bad strip is not a failure
                 continue
@@ -557,13 +543,25 @@ def _strip_rows(image, top: float, line_height: float, lanes: tuple[str, ...],
 def _read_region(image, langs: tuple[str, ...], deadline: float, trace: list,
                  hint_words: list[dict] | None = None, base_image=None,
                  base_scale: float = 1.0, base_offset: tuple[float, float] = (0.0, 0.0),
-                 dpi: int | None = DEFAULT_DPI) -> list[tuple[dict, set, float]]:
+                 dpi: int | None = DEFAULT_DPI,
+                 force_strips: bool = False,
+                 base_psms: tuple[int, ...] = BASE_PSMS,
+                 second_strips: bool = False) -> tuple[list[tuple[dict, set, float]],
+                                                       list[tuple[dict, set, float]],
+                                                       list[tuple[dict, set, float]]]:
     """Everything this image can say about the totals block: its own rows first, then the strip scan.
+
+    Returns `(base, strips)`: the readings from the label/page pass and the readings from the thin-strip pass kept
+    apart. `consensus` compares the two, so it can never compare a reading with itself.
 
     `base_image` / `base_scale` let the label-finding pass run on a narrower copy of `image` while the strips are
     still cut from the full-resolution page: a label's position only has to be found, an amount has to be read.
+    `force_strips` skips the early exit that normally saves the strip pass when the base pass already read a
+    balanced block; consensus needs that second reading even when the first one looks complete.
     """
-    candidates: list[tuple[dict, set, float]] = []
+    base: list[tuple[dict, set, float]] = []
+    strips: list[tuple[dict, set, float]] = []
+    second: list[tuple[dict, set, float]] = []
     rows: list[dict] | None = None
     found_candidates: list[tuple[dict, set, float]] | None = None
     if hint_words:
@@ -573,15 +571,15 @@ def _read_region(image, langs: tuple[str, ...], deadline: float, trace: list,
         trace.append("hint: %d words" % len(words))
     else:
         read = None
-        base = base_image if base_image is not None else image
+        base_crop = base_image if base_image is not None else image
         base_dpi = None if dpi is None else max(60, int(dpi / max(base_scale, 1e-6)))
         # PSM 6 is the mode the scans were tuned on, but it is not always the one that reads a table: on a clean
         # crop it can return only the label row while PSM 4 returns the labels *and* the amounts under them. The
         # modes are tried until one produces an amount under a label; the best attempt is kept if none does.
         for lang in langs:
-            for psm in BASE_PSMS:
+            for psm in base_psms:
                 try:
-                    text, found = _ocr_words(base, lang, psm=psm,
+                    text, found = _ocr_words(base_crop, lang, psm=psm,
                                              timeout=max(5.0, deadline - time.monotonic()), dpi=base_dpi)
                 except Exception as exc:                # noqa: BLE001 - try the next mode / language
                     trace.append("%s psm%d failed: %s" % (lang, psm, str(exc)[:60]))
@@ -601,38 +599,40 @@ def _read_region(image, langs: tuple[str, ...], deadline: float, trace: list,
             if read is not None and read[0][0]:
                 break
         if read is None:
-            return candidates
+            return base, strips, second
         _score, lang, _psm, words, rows, found_candidates = read
         trace.append("%s psm%d: %d words, %d candidates" % (lang, _psm, len(words), len(found_candidates)))
+        base = list(found_candidates)
     if not words:
-        return candidates
+        return base, strips, second
     if rows is None:
         rows = _rows(words, _tolerance(words))
         trace.append("%d rows" % len(rows))
     if found_candidates is None:
         found_candidates = _candidates_from(rows, image.width)
-    candidates += found_candidates
+        base = list(found_candidates)
 
     labelled = _labels_in(rows)
     if not labelled:
-        return candidates
+        return base, strips, second
     # the labels were read, the amounts next to them were not (or were read without the printed rate): re-read
     # the strip under each label row
-    if any(accepted(f, roles) and f.get("rate") is not None for f, roles, _y in candidates):
-        return candidates
+    if not force_strips and any(accepted(f, roles) and f.get("rate") is not None for f, roles, _y in base):
+        return base, strips, second
     anchors = [a for _row, row_anchors in labelled for a in row_anchors]
     for row, _row_anchors in labelled[:2]:
         line_height = max(8.0, row["height"])
-        for strip_words in _strip_rows(image, row["centre"] + 0.4 * line_height, line_height, ("eng",),
-                                       deadline, trace, dpi):
-            for strip_row in _rows(strip_words, max(6.0, 0.55 * line_height)):
-                if not any(amount_value(w["text"]) is not None for w in strip_row["words"]):
-                    continue
-                fields = _assign(strip_row["words"], anchors, image.width)
-                if fields["net"] is None and fields["total"] is None:
-                    continue
-                candidates.append((fields, {role for role, _centre in anchors}, strip_row["centre"]))
-    return candidates
+        for psm, bucket in ((7, strips), (6, second)) if second_strips else ((7, strips),):
+            for strip_words in _strip_rows(image, row["centre"] + 0.4 * line_height, line_height, ("eng",),
+                                           deadline, trace, dpi, psm=psm):
+                for strip_row in _rows(strip_words, max(6.0, 0.55 * line_height)):
+                    if not any(amount_value(w["text"]) is not None for w in strip_row["words"]):
+                        continue
+                    fields = _assign(strip_row["words"], anchors, image.width)
+                    if fields["net"] is None and fields["total"] is None:
+                        continue
+                    bucket.append((fields, {role for role, _centre in anchors}, strip_row["centre"]))
+    return base, strips, second
 
 
 def _key(fields: dict) -> tuple:
@@ -683,14 +683,47 @@ def _settle(chosen: dict, candidates: list[tuple[dict, set, float]], y: float | 
     return out
 
 
+def _brief(choice: tuple[dict, set, float] | None) -> dict | None:
+    """The five numbers of one reading, for the trace — no geometry, no role set."""
+    if choice is None:
+        return None
+    return {key: choice[0].get(key) for key in ("net", "vat", "total", "rate", "currency")}
+
+
+def readings_agree(first: tuple[dict, set, float] | None,
+                   second: tuple[dict, set, float] | None) -> bool:
+    """Two independent readings of the totals row that print the same net and total.
+
+    The rule is deliberately narrow: only the two numbers the invoice is about have to match. `vat` is often
+    missing from one strip and present in the other, and a missing rate is not a disagreement about the money.
+    A missing net or total is not agreement either — two blanks are not a reading.
+    """
+    if first is None or second is None:
+        return False
+    a, b = first[0], second[0]
+    if any(a.get(key) is None or b.get(key) is None for key in ("net", "total")):
+        return False
+    return abs(a["net"] - b["net"]) <= 0.005 and abs(a["total"] - b["total"]) <= 0.005
+
+
 def read_totals(pdf_path: str | Path, dpi: int = DEFAULT_DPI, langs: tuple[str, ...] = ("bos", "eng"),
                 deadline_s: float = DEFAULT_DEADLINE_S, max_pages: int = MAX_PAGES,
-                hint: dict | None = None, _render=_render) -> dict:
+                hint: dict | None = None, preprocess: bool = False, consensus: bool = False,
+                _render=_render) -> dict:
     """Read the totals block of a scanned invoice.
 
     `hint` is what the caller already read from this document: `{"pages": {page: [word, ...]}}` where the words are
     word boxes in PDF points, the shape `pdf_scan` produces. With a hint the page-wide OCR is skipped and only the
     strips are read — the same result, several seconds cheaper.
+
+    `preprocess` runs the page region through `preprocess.pipeline` (deskew, 3x3 median, LANCZOS 1.5x, Otsu) before
+    any OCR. It is off by default: the flag costs time, and a caller that does not ask for it must see exactly the
+    pixels the scanner produced.
+
+    `consensus` reads the value row twice — once as PSM 7 thin strips (the mode the strip scan was built on), once
+    as the same strips at PSM 6 — and only reports a value when both print the same `net` and `total`. A
+    disagreement returns `confidence: none` and no numbers; it never picks whichever reading looks better. The
+    strips share their geometry, so the two readings differ only in how Tesseract segments the same paper.
 
     Returns `{net, vat, total, rate, currency, source, confidence}`. Every field the page did not print is
     `None`; `confidence` is `none` whenever net or total is missing, so a caller can never mistake a partial read
@@ -718,6 +751,9 @@ def read_totals(pdf_path: str | Path, dpi: int = DEFAULT_DPI, langs: tuple[str, 
         order = [pages] + [p for p in range(pages - 1, 0, -1)][:max_pages - 1]
 
     candidates: list[tuple[dict, set, float]] = []
+    base_candidates: list[tuple[dict, set, float]] = []
+    strip_candidates: list[tuple[dict, set, float]] = []
+    second_candidates: list[tuple[dict, set, float]] = []
     chosen_source = ""
     for page in order:
         if time.monotonic() > deadline:
@@ -735,6 +771,16 @@ def read_totals(pdf_path: str | Path, dpi: int = DEFAULT_DPI, langs: tuple[str, 
             if time.monotonic() > deadline:
                 break
             crop = image.crop((0, top, image.width, bottom))
+            prep_scale = 1.0
+            if preprocess:
+                try:
+                    from preprocess import pipeline
+
+                    crop, prep_scale = pipeline(crop, factor=1.5)
+                except Exception as exc:                     # noqa: BLE001 - preprocessing is an aid, not a gate
+                    trace.append("page %d %s: preprocess failed: %s" % (page, name, str(exc)[:60]))
+                    prep_scale = 1.0
+                    crop = image.crop((0, top, image.width, bottom))
             hint_words = None
             if pages_hint.get(page):
                 hint_words = []
@@ -744,6 +790,10 @@ def read_totals(pdf_path: str | Path, dpi: int = DEFAULT_DPI, langs: tuple[str, 
                         hint_words.append({"text": word["text"], "x0": word["x0"] * factor,
                                            "x1": word["x1"] * factor, "y0": y0,
                                            "y1": word["y1"] * factor - top})
+                if prep_scale != 1.0:
+                    hint_words = [{**word, "x0": word["x0"] * prep_scale, "x1": word["x1"] * prep_scale,
+                                   "y0": word["y0"] * prep_scale, "y1": word["y1"] * prep_scale}
+                                  for word in hint_words]
                 trace.append("hint page %d: %d words in the %s" % (page, len(hint_words), name))
                 if not hint_words:
                     continue
@@ -763,27 +813,63 @@ def read_totals(pdf_path: str | Path, dpi: int = DEFAULT_DPI, langs: tuple[str, 
                     scale = base_image.width / float(BASE_WIDTH)
                     base_image = base_image.resize((BASE_WIDTH, max(1, int(base_image.height / scale))),
                                                    Image.LANCZOS)
-            found = _read_region(crop, langs, deadline, trace, hint_words=hint_words,
-                                 base_image=base_image, base_scale=scale, base_offset=offset, dpi=dpi)
-            trace.append("page %d %s: %d candidates" % (page, name, len(found)))
+            found_base, found_strips, found_second = _read_region(
+                crop, langs, deadline, trace, hint_words=hint_words,
+                base_image=base_image, base_scale=scale, base_offset=offset,
+                dpi=None if dpi is None else int(round(dpi * prep_scale)),
+                force_strips=consensus, second_strips=consensus)
+            found = found_base + found_strips
+            base_candidates += found_base
+            strip_candidates += found_strips
+            second_candidates += found_second
+            trace.append("page %d %s: %d base + %d psm7-strip + %d psm6-strip candidates"
+                         % (page, name, len(found_base), len(found_strips), len(found_second)))
             candidates += found
             if found:
                 chosen_source = chosen_source or "page %d %s" % (page, name)
             if any(accepted(f, roles) for f, roles, _y in found):
                 break
         # a binary copy separates ink from a grey table line that the raw scan leaves joined
-        if not any(accepted(f, roles) for f, roles, _y in candidates):
+        if not preprocess and not any(accepted(f, roles) for f, roles, _y in candidates):
             try:
                 binary = otsu(image.crop((0, int(image.height * BOTTOM_FRACTION), image.width, image.height)))
             except Exception:                                # noqa: BLE001 - no PIL: no binarisation
                 binary = None
             if binary is not None:
-                found = _read_region(binary, langs, deadline, trace)
+                found_base, found_strips, found_second = _read_region(
+                    binary, langs, deadline, trace, force_strips=consensus, second_strips=consensus)
+                base_candidates += found_base
+                strip_candidates += found_strips
+                second_candidates += found_second
+                found = found_base + found_strips
                 if found:
                     candidates += found
                     chosen_source = chosen_source or "page %d bottom-otsu" % page
         if any(accepted(f, roles) for f, roles, _y in candidates):
             break
+
+    if consensus:
+        strip_reading = _choose(strip_candidates)
+        second_reading = _choose(second_candidates)
+        result["consensus"] = {"strip_psm7": _brief(strip_reading), "strip_psm6": _brief(second_reading)}
+        trace.append("consensus: psm7=%r psm6=%r" % (result["consensus"]["strip_psm7"],
+                                                     result["consensus"]["strip_psm6"]))
+        if not readings_agree(strip_reading, second_reading):
+            # two readings that disagree are not a reading. No "better one" is picked, no number is kept.
+            trace.append("consensus: disagreement -> confidence none")
+            result["source"] = "consensus-mismatch"
+            result["trace"] = trace
+            result["seconds"] = round(time.monotonic() - started, 2)
+            return result
+        trace.append("consensus: both readings print the same net and total")
+        # report only a candidate that prints the pair both readings agreed on; a third strip row that happens
+        # to add up must not replace the two-reading result
+        agreed_net, agreed_total = strip_reading[0]["net"], strip_reading[0]["total"]
+        candidates = [item for item in candidates
+                      if item[0].get("net") is not None and item[0].get("total") is not None
+                      and abs(item[0]["net"] - agreed_net) <= 0.005
+                      and abs(item[0]["total"] - agreed_total) <= 0.005]
+
     chosen = _choose(candidates)
     if chosen is not None:
         best, roles, row_y = chosen

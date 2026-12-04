@@ -8,6 +8,7 @@ The Tesseract round trip is tested only when the binary is installed; the parsin
 """
 from __future__ import annotations
 
+import importlib.util
 import shutil
 import subprocess
 import tempfile
@@ -57,7 +58,8 @@ class ScannedPath(unittest.TestCase):
         self.assertEqual(reason, "no-totals")
 
 
-@unittest.skipUnless(shutil.which("tesseract") and shutil.which("pdftoppm"), "needs tesseract and poppler")
+@unittest.skipUnless(shutil.which("tesseract") and shutil.which("pdftoppm")
+                     and importlib.util.find_spec("reportlab"), "needs tesseract, poppler and reportlab")
 class OcrRoundTrip(unittest.TestCase):
     """Render an invoice, rasterise it, OCR it, and check that the identity still decides."""
 

@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import pathlib
 import tempfile
+import shutil
 import unittest
+
+HAVE_REPORTLAB = shutil.which("python3") is not None and __import__("importlib.util", fromlist=["x"]).find_spec("reportlab") is not None
 
 from pdf_columns import _values, read_pdf
 
@@ -30,6 +33,7 @@ class ThreeDecimalAmbiguity(unittest.TestCase):
         self.assertEqual(len(_values("840.00", "decimal")), 1)
 
 
+@unittest.skipUnless(HAVE_REPORTLAB, "reportlab is a test-only dependency")
 class SyntheticPdf(unittest.TestCase):
     """A page laid out like the supplier invoices: label, amount on the same row, right-hand column."""
 

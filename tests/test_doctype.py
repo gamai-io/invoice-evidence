@@ -62,3 +62,14 @@ class GateNaming(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AccountingPrintouts(unittest.TestCase):
+    """A ledger printout is not an invoice and not a card slip."""
+
+    def test_analiticka_kartica_is_a_statement(self):
+        out = doctype.classify({"raw_text": "Analitička kartica po partneru i kontu\nPartner: 211676"})
+        self.assertEqual(out["type"], "statement")
+
+    def test_card_slip_is_still_a_receipt(self):
+        self.assertEqual(doctype.classify({"raw_text": "Kartica Visa, slip"})["type"], "receipt")

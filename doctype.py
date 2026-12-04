@@ -18,8 +18,10 @@ from typing import Any, Mapping
 PATTERNS: tuple[tuple[str, str], ...] = (
     ("delivery_note", r"\b(otpremnic|dostavnic|delivery\s*note|lieferschein|werschein|robni\s*list)\w*"),
     ("offer", r"\b(ponud|predra[cč]un|angebot|quotation|offer\s*(no|nr)|proforma)\w*"),
-    ("statement", r"\b(izvod|uplatnic|payment\s*slip|kontoauszug|statement\s*of\s*account)\w*"),
-    ("receipt", r"\b(kartica|card\s*(slip|receipt)|potvrda\s*o\s*pla[cć]anju|kassenbon|quittung)\w*"),
+    ("statement", r"\b(analiti[cč]ka\s*kartica|kartica\s*po\s*partneru|izvod|uplatnic|payment\s*slip|"
+                  r"kontoauszug|statement\s*of\s*account|ledger)\w*"),
+    ("receipt", r"\b(platna\s*kartica|kartica\s*(visa|mastercard)|card\s*(slip|receipt)|"
+                r"potvrda\s*o\s*pla[cć]anju|kassenbon|quittung)\w*"),
     ("invoice", r"\b(faktur|ra[cč]un|invoice|rechnung)\w*"),
 )
 

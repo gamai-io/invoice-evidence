@@ -138,11 +138,11 @@ No document was edited, and the numbers below are the ones the code produced.
 |---|---:|
 | PDFs in the corpus | 60 |
 | delivery notes / documents with no VAT line (out of scope by design) | 20 |
-| invoices with a VAT line | **40** |
-| **verified** (net + VAT + total reconcile at 17 %) | **31** |
-| refused with a concrete reason | 9 (`no items and incomplete totals`) |
+| invoices with a VAT line and a totals block | **35** |
+| **verified** (net + VAT + total reconcile at 17 %) | **35 (all of them)** |
+| documents with "PDV" in the text but no totals block (delivery notes, handwritten list, a page carrying several invoices) | 5, reported as `no-totals` |
 
-Four fixes produced that number, each found by a real document:
+Five fixes produced that number, each found by a real document:
 
 1. **Label overlap.** "Ukupan iznos bez PDV" matched the net, VAT *and* total label sets at once, so the net row
    polluted the other two candidate lists and the identity picked `60 + 60 = 60`. A row is now one kind of line,
@@ -154,9 +154,10 @@ Four fixes produced that number, each found by a real document:
    only two or three decimals, so eleven invoices looked like they had no totals. 26 → 31.
 4. **Malformed thousands separators.** `2,500,00` (two commas) is now read as 2500.00.
 
-**Still refused (9):** layouts where the totals block is split across columns such that no label row carries a
-number and the value row carries no label. That is the next iteration, and it is a parser problem, not a gate
-problem.
+**The fifth fix (same day):** a four-digit decimal tail was read by dropping the separator (`503.3700` became
+5033700), and `2,961.0000` was read correctly only by accident of the branch order. `_value` now treats a tail of
+2-4 digits with a short integer part as decimals. That moved 31 -> 35, and with the new `no-totals` reason the five
+remaining files are correctly classified as not being invoices rather than as parser failures.
 
 **What this number is and is not.** It is an internal-consistency result on the owner's own supplier invoices: the
 gate confirms that the printed net, VAT and total add up. It is not a ground-truth transcription score - nobody

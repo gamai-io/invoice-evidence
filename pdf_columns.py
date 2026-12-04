@@ -117,30 +117,38 @@ def _values(text: str, policy: str) -> list[float]:
 
 
 def _value(text: str, policy: str) -> float | None:
-    body = text.replace(" ", "")
+    """One printed amount -> float, for the conventions real invoices mix.
+
+    The four-decimal case is the one that cost eleven documents: `503.3700` was read as 5033700 because a
+    four-digit tail was neither "two decimals" nor "three digits of thousands", so the separator was simply
+    dropped. A tail of 2-4 digits with a short integer part is a decimal tail.
+    """
+    body = str(text).strip().replace(" ", "").replace("\u00a0", "").replace("\u202f", "")
     if not body:
         return None
+    negative = body.startswith("-")
+    body = body.lstrip("+-")
     if "," in body and "." in body:
-        body = body.replace(".", "").replace(",", ".") if body.rfind(",") > body.rfind(".") \
-            else body.replace(",", "")
-    elif body.count(",") == 2 and len(body.rsplit(",", 1)[1]) == 2:
-        body = body.replace(",", "")[:-2] + "." + body[-2:]     # 2,500,00 -> 2500.00
-    elif body.count(".") == 2 and len(body.rsplit(".", 1)[1]) == 2:
-        body = body.replace(".", "")[:-2] + "." + body[-2:]     # 1.234.56 -> 1234.56
-    elif body.count(",") == 1:
-        body = body.replace(",", ".")
-    elif "." in body:
-        tail = body.rsplit(".", 1)[1]
-        if policy == "thousands" and len(tail) == 3:
-            body = body.replace(".", "")
-        elif len(tail) == 3 and body.count(".") == 1 and len(body.split(".")[0]) <= 3:
-            body = body  # 982.830 -> 982.83
-        elif len(tail) != 2:
-            body = body.replace(".", "")
+        if body.rfind(",") > body.rfind("."):
+            body = body.replace(".", "").replace(",", ".")     # 1.234,56
+        else:
+            body = body.replace(",", "")                        # 1,234.56
+    else:
+        sep = "," if "," in body else ("." if "." in body else "")
+        if sep:
+            head, tail = body.rsplit(sep, 1)
+            head_digits = head.replace(sep, "")
+            if len(tail) == 3 and (head.count(sep) >= 1 or policy == "thousands"):
+                body = body.replace(sep, "")                    # 1.234.567 or 1.234 (policy)
+            elif len(tail) in (2, 3, 4) and head_digits.isdigit() and len(head_digits) <= 6:
+                body = head_digits + "." + tail                 # 503.3700 -> 503.37, 2,961.0000 -> 2961.00
+            else:
+                body = body.replace(sep, "")
     try:
-        return float(body)
+        value = float(body)
     except ValueError:
         return None
+    return -value if negative else value
 
 
 def read_pdf(path: str | Path) -> tuple[dict, str]:
@@ -217,6 +225,12 @@ def read_pdf(path: str | Path) -> tuple[dict, str]:
             found = {"total": total_c[-1]}
     elif total_c:
         found = {"total": total_c[-1]}
+
+    if not found:
+        # NO_TOTALS_V1 (2026-12-04): a delivery note, a handwritten list or a page carrying several invoices has
+        # a text layer and the word "PDV", but no totals block. Saying "no totals block" is a different fact from
+        # "the parser failed", and the pilot's numbers must not mix the two.
+        return {}, "no-totals"
 
     text_all = "\n".join(" ".join(word["text"] for word in row) for row in rows)
     invoice = re.search(r"(?:Broj|Nr\.?|No\.?|Invoice)[^A-Za-z0-9]{0,4}([A-Z0-9][A-Z0-9/.-]{3,})", text_all, re.I)

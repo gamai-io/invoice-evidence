@@ -128,3 +128,37 @@ readings and the arithmetic identity decides, instead of a layout heuristic comm
 **What this does not do:** it does not make the real-corpus number better. Those nine PDFs are not on this host,
 and the fixes are measured on synthetic reproductions of their documented failures. The pilot criterion is still
 unmet until the same run happens on the private corpus.
+
+## Fourth pass — measured on the real corpus, not on a reproduction (2026-12-04)
+
+The sixty real PDFs were run end to end on this host: `pdftotext -bbox-layout` → column parser → arithmetic gate.
+No document was edited, and the numbers below are the ones the code produced.
+
+| | count |
+|---|---:|
+| PDFs in the corpus | 60 |
+| delivery notes / documents with no VAT line (out of scope by design) | 20 |
+| invoices with a VAT line | **40** |
+| **verified** (net + VAT + total reconcile at 17 %) | **31** |
+| refused with a concrete reason | 9 (`no items and incomplete totals`) |
+
+Four fixes produced that number, each found by a real document:
+
+1. **Label overlap.** "Ukupan iznos bez PDV" matched the net, VAT *and* total label sets at once, so the net row
+   polluted the other two candidate lists and the identity picked `60 + 60 = 60`. A row is now one kind of line,
+   decided in the order net → total ("sa PDV") → VAT. One invoice went from a wrong triple to the right one.
+2. **Derived triple.** Many layouts print the VAT and the total but no net label. When the identity search finds
+   no triple, the parser now tries `net = total - vat` and keeps the candidate where `vat ≈ 17 % × net`; the gate
+   then applies the same identity again. This is what moved 20 → 26.
+3. **Four-decimal amounts.** Serbian/Bosnian ERP exports print `165.0000` / `28.0500`; the money pattern accepted
+   only two or three decimals, so eleven invoices looked like they had no totals. 26 → 31.
+4. **Malformed thousands separators.** `2,500,00` (two commas) is now read as 2500.00.
+
+**Still refused (9):** layouts where the totals block is split across columns such that no label row carries a
+number and the value row carries no label. That is the next iteration, and it is a parser problem, not a gate
+problem.
+
+**What this number is and is not.** It is an internal-consistency result on the owner's own supplier invoices: the
+gate confirms that the printed net, VAT and total add up. It is not a ground-truth transcription score - nobody
+has typed these invoices by hand to compare field by field - and it is not a claim that the OCR path works, since
+these documents have a text layer.

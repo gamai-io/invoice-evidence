@@ -24,13 +24,16 @@ import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-MONEY = re.compile(r"^-?\d{1,3}(?:[.,]\d{3})*[.,]\d{2,3}$|^-?\d+[.,]\d{2}$")
+# MONEY_4DP_V1 (2026-12-04): Serbian/Bosnian ERP exports print unit prices and totals with four decimals
+# ("165.0000", "28.0500"); the 2-3 decimal pattern rejected every such row, so eleven real invoices looked
+# like they had no totals at all.
+MONEY = re.compile(r"^-?\d{1,3}(?:[.,]\d{3})*[.,]\d{2,4}$|^-?\d+[.,]\d{2,4}$")
 # Labels are not stable across suppliers: on one real invoice "Ukupno 840,00" is the *net* and "Za platiti
 # 982,83" is the total; on another "Ukupno" is the total. So each row contributes candidates, and the arithmetic
 # identity net + vat = total decides which candidate is which.
 NET_LABEL = re.compile(r"iznos\s+bez\s+pdv|ukupan\s+iznos\s+bez\s+pdv|neto(?:\s+iznos)?|osnovica|tax\s+base|net\s+amount", re.I)
 VAT_LABEL = re.compile(r"\bpdv\b(?!\s*broj)|\bvat\b|porez", re.I)
-TOTAL_LABEL = re.compile(r"za\s+(uplatu|platiti|pla\u0107anje)|ukupno\s+sa\s+pdv|ukupan\s+iznos|ukupno(?!\s+pdv)|total|amount\s+due", re.I)
+TOTAL_LABEL = re.compile(r"za\s+(uplatu|platiti|pla\u0107anje)|sa\s+pdv|ukupno(?!\s*(bez|pdv))|total|amount\s+due", re.I)
 
 
 def _words(path: Path) -> list[dict]:
@@ -120,6 +123,10 @@ def _value(text: str, policy: str) -> float | None:
     if "," in body and "." in body:
         body = body.replace(".", "").replace(",", ".") if body.rfind(",") > body.rfind(".") \
             else body.replace(",", "")
+    elif body.count(",") == 2 and len(body.rsplit(",", 1)[1]) == 2:
+        body = body.replace(",", "")[:-2] + "." + body[-2:]     # 2,500,00 -> 2500.00
+    elif body.count(".") == 2 and len(body.rsplit(".", 1)[1]) == 2:
+        body = body.replace(".", "")[:-2] + "." + body[-2:]     # 1.234.56 -> 1234.56
     elif body.count(",") == 1:
         body = body.replace(",", ".")
     elif "." in body:
@@ -162,17 +169,17 @@ def read_pdf(path: str | Path) -> tuple[dict, str]:
             values = amounts(rows[index + 1])          # value printed on the line below the label
         if not values:
             continue
+        # LABEL_PRECEDENCE_V1 (2026-12-04): the three label sets overlapped on real invoices - "Ukupan iznos
+        # bez PDV" matched NET ("iznos bez pdv"), VAT ("pdv") and TOTAL ("ukupan iznos") at once, so the net row
+        # polluted the vat and total candidate lists and the identity picked 60+60=60. One row is one kind of
+        # line, decided in this order: net, then total ("sa PDV"), then VAT.
+        low = text.lower()
         if NET_LABEL.search(text):
             net_c.extend(values)
-        if VAT_LABEL.search(text) and "stopa" not in text.lower():
-            # VAT_ROW_V1: a row such as "PDV 17%   142,80" is the VAT line and was being skipped because it
-            # contained a percent sign - the guard was meant for a header ("PDV %"), and a header carries no
-            # money token at all, so the `values` check above already excludes it.
-            vat_c.extend(values)
-        if TOTAL_LABEL.search(text):
+        elif TOTAL_LABEL.search(text):
             total_c.extend(values)
-            if "ukupno" in text.lower():
-                net_c.extend(values)                    # "Ukupno" is the net on some layouts
+        elif VAT_LABEL.search(text) and "stopa" not in low:
+            vat_c.extend(values)
 
     # UKUPAN_IZNOS_NET_V1 (2026-12-03): some layouts print the net as "Ukupan iznos" and the total as "Ukupno",
     # so with no explicit net label the total candidates are also net candidates and the identity decides. It
@@ -194,6 +201,20 @@ def read_pdf(path: str | Path) -> tuple[dict, str]:
     found: dict[str, float] = {}
     if best:
         found = {"net_total": best[0], "vat": best[1], "total": best[2]}
+    elif total_c and vat_c:
+        # DERIVE_TRIPLE_V1 (2026-12-04): the net label is often absent while the VAT and the total are printed.
+        # Pick the VAT candidate for which (total - vat) is a positive net and vat is 17% of it; that is the same
+        # identity the gate enforces, applied one step earlier so the document is not refused for a missing label.
+        for total in total_c:
+            for vat in vat_c:
+                net = round(total - vat, 2)
+                if net > 0 and abs(vat - net * 0.17) <= 0.05:
+                    found = {"net_total": net, "vat": vat, "total": total, "net_derived": True}
+                    break
+            if found:
+                break
+        if not found:
+            found = {"total": total_c[-1]}
     elif total_c:
         found = {"total": total_c[-1]}
 

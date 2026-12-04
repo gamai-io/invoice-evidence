@@ -123,16 +123,26 @@ def gate(data: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     # totals-only path. That check only makes sense when items exist.
     if items and net is not None and net != calc_net:
         problems.append(f"net_total {net} != sum(lines) {calc_net}")
+    # DERIVE_NET_V1 (2026-12-04): on real invoices the net label is often missing while the VAT and the total
+    # are printed (22 of 60 in the owner's corpus reached here with vat/total but no net). The identity
+    # net + vat = total gives the net, and the 17% check then decides whether the document is consistent -
+    # refusing it because "0.00 * 17% = 0.00" was refusing a readable invoice.
+    vat = _d(data.get("vat"))
+    total = _d(data.get("total"))
+    if net is None and vat is not None and total is not None:
+        derived = (total - vat).quantize(Q, rounding=ROUND_HALF_UP)
+        if derived > 0:
+            net = derived
+            data["net_total"] = float(net)
+            data["net_derived"] = True
     base = net if net is not None else calc_net
     vat_expect = (base * VAT).quantize(Q, rounding=ROUND_HALF_UP)
-    vat = _d(data.get("vat"))
     # PRINT_ROUNDING_V1: a document that prints 982.830 (three decimals) can never equal a 2-decimal expectation
     # exactly. The tolerance is the same 0.05 the totals-only identity already uses, and it is far below one cent
     # of VAT at any plausible amount, so it cannot turn a wrong invoice into a verified one.
     TOL = Decimal("0.05")
     if vat is not None and abs(vat - vat_expect) > TOL:
         problems.append(f"vat {vat} != 17% of {base} ({vat_expect})")
-    total = _d(data.get("total"))
     total_expect = (base + vat_expect).quantize(Q, rounding=ROUND_HALF_UP)
     if total is not None and abs(total - total_expect) > TOL:
         problems.append(f"total {total} != {total_expect}")

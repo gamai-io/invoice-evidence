@@ -186,7 +186,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true", help="print the diff as JSON instead of text")
     args = ap.parse_args(argv)
 
-    result = diff(load_snapshot(args.before), load_snapshot(args.after))
+    before, after = load_snapshot(args.before), load_snapshot(args.after)
+    before_cfg = before.get("configuration")
+    after_cfg = after.get("configuration")
+    if before_cfg and after_cfg and before_cfg != after_cfg:
+        print("not comparable: before ran with %s, after with %s" % (before_cfg, after_cfg), file=sys.stderr)
+        return 3
+    result = diff(before, after)
     if args.json:
         print(json.dumps(result, sort_keys=True, ensure_ascii=False, indent=2))
     else:

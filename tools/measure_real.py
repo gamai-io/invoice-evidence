@@ -129,8 +129,12 @@ def extract_entry(path: pathlib.Path, rules: dict | None = None, lang: str = "bo
 
 
 def build_record(paths: list[pathlib.Path], corpus: str, rules: dict | None = None, lang: str = "bos",
-                 partial: bool = False) -> dict:
-    """The stable snapshot. Only `generated` and `partial` may differ between two runs on the same bytes."""
+                 partial: bool = False, rules_name: str = "") -> dict:
+    """The stable snapshot. Only `generated` and `partial` may differ between two runs on the same bytes.
+
+    `configuration` names the supplier rules and the OCR language: two snapshots taken with different
+    defaults are not comparable, and the diff says so instead of quietly subtracting them.
+    """
     files = [extract_entry(path, rules=rules, lang=lang) for path in sorted(paths, key=lambda p: p.name)]
     totals = {
         "verified": sum(1 for f in files if f["verdict"] == "verified"),
@@ -143,6 +147,7 @@ def build_record(paths: list[pathlib.Path], corpus: str, rules: dict | None = No
     record = {
         "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "corpus": corpus,
+        "configuration": {"rules": rules_name or None, "lang": lang},
         "files": files,
         "totals": totals,
     }
@@ -183,7 +188,8 @@ def snapshot_main(args: argparse.Namespace, rules: dict) -> int:
     if not paths:
         print("no scans in %s" % folder)
         return 2
-    record = build_record(paths, str(folder), rules=rules, lang=args.lang, partial=bool(args.limit))
+    record = build_record(paths, str(folder), rules=rules, lang=args.lang, partial=bool(args.limit),
+                          rules_name=args.rules)
     totals = record["totals"]
     print("corpus: %s | files: %d%s | verified: %d | unverified: %d | errors: %d | no totals: %d"
           % (folder, len(paths), " (limited)" if args.limit else "", totals["verified"],
@@ -240,7 +246,8 @@ def pilot_main(args: argparse.Namespace, rules: dict) -> int:
     print("PILOT CRITERION: %s (0 false verifications, <= %.1f false refusals per 10 clean invoices)"
           % ("pass" if passed else "fail", args.max_exceptions_per_10))
     if args.json_out:
-        record = build_record(scans, str(args.scans), rules=rules, lang=args.lang, partial=bool(args.limit))
+        record = build_record(scans, str(args.scans), rules=rules, lang=args.lang, partial=bool(args.limit),
+                          rules_name=args.rules)
         write_record(record, pathlib.Path(args.json_out))
         print("wrote snapshot %s (sha256 of stable body: %s)"
               % (args.json_out, record_hash(record)[:16]))
@@ -252,14 +259,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("corpus", nargs="?", help="folder of invoices to snapshot (writes --json-out)")
     ap.add_argument("--scans", help="folder of scans for the truth-based pilot measurement")
     ap.add_argument("--truth", help="truth.csv for the pilot measurement")
-    ap.add_argument("--rules", default="supplier_rules.json")
+    ap.add_argument("--rules", default="", help="supplier rules JSON; empty means the gate alone, as in batch")
     ap.add_argument("--max-exceptions-per-10", type=float, default=2.0)
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--lang", default="bos", help="OCR language for the snapshot path")
     ap.add_argument("--json-out", help="write the stable corpus snapshot to this path")
     args = ap.parse_args(argv)
 
-    rules = _load_rules(args.rules)
+    rules = _load_rules(args.rules) if args.rules else None
     if args.corpus:
         return snapshot_main(args, rules)
     if not args.scans or not args.truth:

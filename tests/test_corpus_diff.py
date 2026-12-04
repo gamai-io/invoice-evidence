@@ -195,3 +195,20 @@ class StableSnapshot(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConfigurationGuard(unittest.TestCase):
+    """Two snapshots taken with different defaults must not be subtracted from each other."""
+
+    def test_mismatched_configuration_exits_three(self):
+        import json, tempfile
+        from tools import corpus_diff
+        base = {"corpus": "x", "files": [],
+                "totals": {"verified": 0, "unverified": 0, "errors": 0, "no_totals": 0}}
+        a = dict(base); a["configuration"] = {"rules": None, "lang": "bos"}
+        b = dict(base); b["configuration"] = {"rules": "supplier_rules.json", "lang": "bos"}
+        with tempfile.TemporaryDirectory() as tmp:
+            pa = pathlib.Path(tmp) / "a.json"; pa.write_text(json.dumps(a), encoding="utf-8")
+            pb = pathlib.Path(tmp) / "b.json"; pb.write_text(json.dumps(b), encoding="utf-8")
+            code = corpus_diff.main(["--before", str(pa), "--after", str(pb)])
+        self.assertEqual(code, 3)

@@ -29,6 +29,7 @@ if str(ROOT) not in sys.path:                    # works from `python3 tools/bat
 
 import invoice_extract
 import ocr_adapter
+import pdf_items
 import supplier_rules
 
 # One row per line item. `vat_rate` is 0.17 because the gate is the BiH 17% rule; it is a column so the bookkeeper
@@ -98,12 +99,26 @@ def process_file(path: Path, rules: dict | None = None, lang: str = "bos") -> di
     data: dict = dict(fields or {})
     data, problems = invoice_extract.gate(data)
     verdict, rule_problems = supplier_rules.verdict(data, problems, rules)
+    # PDF_ITEMS_V1 (2026-12-04): `extract_any` fills totals but no rows, so the CSV had four empty item cells for
+    # every one of the 60 real PDFs. The rows come from a second, arithmetic-only reader; they are kept beside the
+    # gate's data, never inside it, so the verdict stays exactly what the gate decided.
+    parsed = {"items": [], "items_sum": 0.0, "items_reconcile": False, "items_confidence": "none"}
+    existing = data.get("items") or []
+    if existing:
+        parsed = {"items": existing, "items_sum": round(sum(float(i.get("line_total") or 0) for i in existing), 2),
+                  "items_reconcile": True, "items_confidence": "high"}
+    else:
+        parsed = pdf_items.extract(path, net_total=data.get("net_total"))
     entry.update({
         "verdict": verdict,
         "problems": problems,
         "rule_problems": rule_problems,
         "no_totals": all(before.get(key) is None for key in MONEY_KEYS),
         "data": data,
+        "items_parsed": parsed["items"],
+        "items_sum": parsed["items_sum"],
+        "items_reconcile": parsed["items_reconcile"],
+        "items_confidence": parsed["items_confidence"],
     })
     return entry
 
@@ -139,7 +154,11 @@ def csv_rows(entry: dict) -> list[dict]:
         # paste into a ledger, so the cells stay empty and the verdict says why.
         for key in ("net", "vat_rate", "vat", "total"):
             base[key] = ""
-    items = data.get("items") or []
+    # ITEMS_GATE_V1 (2026-12-04): rows are printed only when the document's own arithmetic accepted them. A row
+    # that does not add up to the invoice net is a lead for a human, not a ledger entry, so the cells stay empty.
+    items = entry.get("items_parsed") or []
+    if not entry.get("items_reconcile"):
+        items = []
     if not items:
         return [base]
     out = []
@@ -190,6 +209,10 @@ def run(targets: Iterable[str | Path], out_dir: str | Path = "out", rules: dict 
         "unverified": sum(1 for e in entries if e["verdict"] == "unverified"),
         "no_totals": sum(1 for e in entries if e.get("no_totals")),
         "errors": sum(1 for e in entries if e["verdict"] == "error"),
+        # PDF_ITEMS_V1: how many documents yielded rows at all, and how many of those rows add up to the net.
+        "items_found": sum(1 for e in entries if e.get("items_parsed")),
+        "items_reconciled": sum(1 for e in entries if e.get("items_reconcile")),
+        "items_rows": sum(len(e.get("items_parsed") or []) for e in entries),
         "elapsed_s": elapsed,
         "sha256": {e["file"]: e["sha256"] for e in entries},
     }
@@ -213,6 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     code = exit_code(summary)
     print(f"{summary['files']} files: {summary['verified']} verified, {summary['unverified']} unverified, "
           f"{summary['no_totals']} without a totals block, {summary['errors']} errors, "
+          f"{summary['items_found']} with items ({summary['items_reconciled']} reconciled), "
           f"{summary['elapsed_s']:.2f}s -> {args.out}/out.csv")
     return code
 

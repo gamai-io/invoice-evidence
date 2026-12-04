@@ -156,6 +156,13 @@ def read_pdf(path: str | Path) -> tuple[dict, str]:
     words = _words(path)
     if not words:
         return {}, "no-text-layer"
+    return parse_words(words)
+
+
+def parse_words(words: list[dict]) -> tuple[dict, str]:
+    """The same logic as `read_pdf`, over words that came from anywhere (text layer or OCR boxes)."""
+    if not words:
+        return {}, "no-text-layer"
     rows = _rows(words)
     policy = _decimals_policy(rows)
     column = _money_column(rows)

@@ -46,11 +46,11 @@ Honest note: the supplier name was transcribed as `MOC K DOBAVLJAC DOO` (the pri
 `MOCK DOBAVLJAC DOO`). The gate verifies arithmetic, not name transcription. Field-level
 OCR confidence is the next step, not a claim we make now.
 
-The 30 unit tests run without a model or network; the Tesseract-backed ones skip with a
+The 34 unit tests run without a model or network; the Tesseract-backed ones skip with a
 named reason when the binary is absent:
 
 ```bash
-python3 -m unittest discover -s tests -v   # 30 tests
+python3 -m unittest discover -s tests -v   # 34 tests
 ```
 
 They cover: the three-decimal total, a VAT row carrying its rate, a totals-only document, a control whose total does not add up, verified invoice, line-total mismatch → `unverified`, missing totals →

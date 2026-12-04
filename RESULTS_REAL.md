@@ -163,3 +163,22 @@ remaining files are correctly classified as not being invoices rather than as pa
 gate confirms that the printed net, VAT and total add up. It is not a ground-truth transcription score - nobody
 has typed these invoices by hand to compare field by field - and it is not a claim that the OCR path works, since
 these documents have a text layer.
+
+## Scanned documents (image-only PDFs) — measured, 2026-12-04
+
+Sixteen of the sixty PDFs have no text layer. They were rasterised (`pdftoppm`, then `pdftocairo`) and read with
+Tesseract 5.3.4 (`--psm 6 tsv`), whose word boxes now go through the **same** column parser and arithmetic identity
+as born-digital invoices (`ocr_columns.py`).
+
+| result | count |
+|---|---:|
+| scanned documents that are not invoices (delivery notes, a ledger card, a page at an angle) | 15 |
+| scanned documents with a totals block | 1 |
+| of those, verified | **0** — OCR misread the geometry and the gate refused it |
+
+That **0 is the correct outcome, not a failure of the gate**: the only scanned invoice in the corpus came out with
+scattered words and misread dates (`13,02.2024`, "Strana 2 od 1"), so no triple satisfied `net + vat = total`. A
+gate that verified it would be worse than one that refuses. Improving it needs a better scan (straight, 300 dpi) or
+a layout model, and neither is a parsing rule.
+
+Time per page: **6.3 s** (rasterise + Tesseract + parse), measured over the sixteen.

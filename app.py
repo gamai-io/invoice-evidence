@@ -14,7 +14,10 @@ import invoice_extract
 import evidence
 import meta_adapter
 
-app = FastAPI(title="gamAI Floor Copilot")
+# fastapi 0.162 turns on its own telemetry by default and calls opentelemetry's get_logger() with
+# positional arguments that the installed opentelemetry-api no longer accepts; the health check then
+# fails on an import path this app never uses. Telemetry stays off until the versions are pinned together.
+app = FastAPI(title="gamAI Floor Copilot", telemetry={"logs": False})
 WEB = Path(__file__).parent / "web"
 MAX_UPLOAD = 10 * 1024 * 1024
 API_KEY = os.getenv("FLOOR_API_KEY", "").strip()

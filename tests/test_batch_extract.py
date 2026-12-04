@@ -177,7 +177,11 @@ class BatchEvidenceStore(unittest.TestCase):
     def _one_pdf(self, tmp):
         import shutil
         corpus = pathlib.Path("/root/work/invoices_real")
-        if not corpus.is_dir():
+        try:
+            readable = corpus.is_dir()
+        except OSError:  # a runner without access to /root gets a permission error, not a False
+            readable = False
+        if not readable:
             self.skipTest("real corpus is not on this host")
         src = sorted(corpus.glob("*.pdf"))[:1]
         if not src:

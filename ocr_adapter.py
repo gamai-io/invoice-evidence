@@ -19,7 +19,10 @@ from decimal import Decimal
 from pathlib import Path
 
 ITEM_RE = re.compile(r"^([A-Z0-9][A-Z0-9-]{1,15})\s+(.+?)\s+(\d+)\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})\s*$")
-INVOICE_RE = re.compile(r"(?:Broj|Nr\.?|No\.?|Invoice)\s*[:.]?\s*([A-Z0-9][A-Z0-9/.-]{3,})", re.IGNORECASE)
+INVOICE_RE = re.compile(
+    # INVOICE_NO_DIGIT_V1 (2026-12-04): the capture has to contain a digit. Without it, "Invoice Date" matched
+    # before "Invoice No. / Rechnung Nr.: 079112" and a verified record carried the invoice number "Date".
+    r"(?:Broj|Nr\.?|No\.?|Invoice)[\s:=.]*([A-Z0-9][A-Z0-9/.-]*\d[A-Z0-9/.-]*)", re.IGNORECASE)
 DATE_RE = re.compile(r"(?:Datum|Date)\s*[:.]?\s*(\d{2}[./]\d{2}[./]\d{4})", re.IGNORECASE)
 # the currency is printed in different places: "Valuta: BAM", "Currency / Valuta računa: EUR", "1.234,56 KM"
 CURRENCY_RE = re.compile(r"(?:Valuta|Currency)[^A-Za-z]{0,30}([A-Z]{3})|\b(BAM|KM|EUR|USD|GBP|CHF)\b")

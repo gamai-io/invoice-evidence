@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import monthly_report
 
 import evidence
+import qr
 import report
 
 
@@ -244,6 +245,8 @@ class QrColumn(ReportBase):
         self.assertNotIn("QR nije dostupan", page)   # nothing to explain: there was nothing to encode
 
     def test_more_than_40_invoices_skips_the_codes(self):
+        if not qr.available():
+            self.skipTest("nijedan QR enkoder nije instaliran")
         entries = [entry(file="f%d.pdf" % i, sha256=("%064x" % i), token="tok-%d" % i,
                          data={"invoice_no": str(i)}) for i in range(41)]
         page, model = report.render(entries, "2026-11")

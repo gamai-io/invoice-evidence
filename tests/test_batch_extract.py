@@ -176,9 +176,12 @@ class BatchEvidenceStore(unittest.TestCase):
 
     def _one_pdf(self, tmp):
         import shutil
-        src = sorted(pathlib.Path("/root/work/invoices_real").glob("*.pdf"))[:1]
-        if not src:
+        corpus = pathlib.Path("/root/work/invoices_real")
+        if not corpus.is_dir():
             self.skipTest("real corpus is not on this host")
+        src = sorted(corpus.glob("*.pdf"))[:1]
+        if not src:
+            self.skipTest("real corpus is empty on this host")
         dst = pathlib.Path(tmp) / src[0].name
         shutil.copy(src[0], dst)
         return dst

@@ -189,12 +189,48 @@ def exit_code(summary: dict) -> int:
     return 0
 
 
+def _store_evidence(entry: dict) -> None:
+    """Write an evidence row so the CSV row has a token the /verify page can open."""
+    import evidence  # imported here: a batch run without --store never touches the database
+
+    data = entry.get("data") or {}
+    payload = {
+        "extracted": {
+            "supplier": data.get("supplier") or "",
+            "invoice_no": data.get("invoice_no") or "",
+            "date": data.get("date") or "",
+            "currency": data.get("currency") or "",
+            "net_total": data.get("net_total"),
+            "vat": data.get("vat"),
+            "total": data.get("total"),
+        },
+        "problems": list(entry.get("problems") or []),
+        "rule_problems": list(entry.get("rule_problems") or []),
+        "computed": bool((data.get("_computed") or {})),
+    }
+    try:
+        raw = Path(entry["path"]).read_bytes()
+    except OSError as exc:
+        entry["problems"].append(f"evidence: cannot re-read file ({exc})")
+        return
+    row = evidence.add("invoice", raw, payload, entry["verdict"], source=entry.get("source") or "")
+    entry["evidence_id"] = row["id"]
+    entry["token"] = row["token"]
+
+
 def run(targets: Iterable[str | Path], out_dir: str | Path = "out", rules: dict | None = None,
-        lang: str = "bos") -> dict:
-    """Read every file, write out.csv / out.jsonl / summary.json, return the summary."""
+        lang: str = "bos", store: bool = False) -> dict:
+    """Read every file, write out.csv / out.jsonl / summary.json, return the summary.
+
+    With `store=True` every file also gets an evidence row and a token, which is what makes the QR in
+    the monthly report resolvable; without it the run leaves no trace in the database.
+    """
     started = time.time()
     files = collect(targets)
     entries = [process_file(path, rules=rules, lang=lang) for path in files]
+    if store:
+        for entry in entries:
+            _store_evidence(entry)
     # DUPLICATES_V1: the same document twice in a folder is the bookkeeper's most common problem. The group key is
     # (supplier, invoice_no) and falls back to the file hash; the first occurrence stays clean, the rest are marked.
     for _key, _indices in checks.find_duplicates(entries).items():
@@ -241,12 +277,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", default="out", help="output directory (default: out)")
     ap.add_argument("--rules", help="supplier rules JSON; omitted means the gate only, like the product default")
     ap.add_argument("--lang", default="bos", help="Tesseract language for the OCR fallback (default: bos)")
+    ap.add_argument("--store", action="store_true", help="write an evidence row per file so each row has a /verify token")
     args = ap.parse_args(argv)
 
     rules = None
     if args.rules:
         rules = json.loads(Path(args.rules).read_text(encoding="utf-8"))
-    summary = run(args.targets, out_dir=args.out, rules=rules, lang=args.lang)
+    summary = run(args.targets, out_dir=args.out, rules=rules, lang=args.lang, store=args.store)
     code = exit_code(summary)
     print(f"{summary['files']} files: {summary['verified']} verified, {summary['unverified']} unverified, "
           f"{summary['no_totals']} without a totals block, {summary['errors']} errors, "

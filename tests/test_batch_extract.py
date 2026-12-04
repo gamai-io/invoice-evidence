@@ -169,3 +169,45 @@ class BatchOutput(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BatchEvidenceStore(unittest.TestCase):
+    """--store must leave a verifiable trail, and no trail at all when it is off."""
+
+    def _one_pdf(self, tmp):
+        import shutil
+        src = sorted(pathlib.Path("/root/work/invoices_real").glob("*.pdf"))[:1]
+        if not src:
+            self.skipTest("real corpus is not on this host")
+        dst = pathlib.Path(tmp) / src[0].name
+        shutil.copy(src[0], dst)
+        return dst
+
+    def test_store_writes_a_token_and_a_valid_chain(self):
+        import evidence
+        with tempfile.TemporaryDirectory() as tmp:
+            old_db = evidence.DB
+            evidence.DB = pathlib.Path(tmp) / "db" / "evidence.sqlite3"
+            try:
+                pdf = self._one_pdf(tmp)
+                summary = batch_extract.run([pdf], out_dir=pathlib.Path(tmp) / "out", store=True)
+                rows = [json.loads(line) for line in
+                        (pathlib.Path(tmp) / "out" / "out.jsonl").read_text(encoding="utf-8").splitlines()]
+                self.assertEqual(summary["files"], 1)
+                self.assertTrue(rows[0].get("token"))
+                self.assertTrue(rows[0].get("evidence_id"))
+                self.assertEqual(evidence.verify_chain(), (True, None))
+            finally:
+                evidence.DB = old_db
+
+    def test_without_store_the_database_is_untouched(self):
+        import evidence
+        with tempfile.TemporaryDirectory() as tmp:
+            old_db = evidence.DB
+            evidence.DB = pathlib.Path(tmp) / "db" / "evidence.sqlite3"
+            try:
+                pdf = self._one_pdf(tmp)
+                batch_extract.run([pdf], out_dir=pathlib.Path(tmp) / "out")
+                self.assertFalse(evidence.DB.exists())
+            finally:
+                evidence.DB = old_db

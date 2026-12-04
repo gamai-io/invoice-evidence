@@ -15,6 +15,10 @@ Design rules, taken from the CSV/XML exports so the three cannot disagree:
   id. It never prints "OK" without asking the store.
 * Rows that have an evidence token link to `/verify?id=<token>`; rows without one show the SHA-256 only, and the
   footnote says so instead of pointing at a token that does not exist.
+* The "Provjera" column carries an inline SVG QR for the same `/verify?id=<token>` link, sized for paper. The code
+  is drawn by `qr.py` when an encoder happens to be installed; without one the column stays and says "bez QR".
+  Above `QR_MAX_ROWS` invoices the codes are dropped (a 40-code HTML file is megabytes on a bookkeeper's laptop)
+  and the footnote says exactly why. No `<script>` and no external resource ever enters the file.
 """
 from __future__ import annotations
 
@@ -22,7 +26,9 @@ import datetime as _dt
 import decimal
 import html
 import re
+import shutil
 import sqlite3
+import tempfile
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from decimal import Decimal
@@ -30,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 import evidence
+import qr
 
 try:  # optional: the HTML report works without it, the PDF does not
     from reportlab.lib import colors
@@ -39,6 +46,7 @@ try:  # optional: the HTML report works without it, the PDF does not
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
     from reportlab.platypus import (
+        Image,
         Paragraph,
         SimpleDocTemplate,
         Spacer,
@@ -58,6 +66,13 @@ MONTHS_BS = ["januar", "februar", "mart", "april", "maj", "juni", "juli",
 MONTH_RE = re.compile(r"^(\d{4})-(\d{2})$")
 DATE_RE = re.compile(r"^(\d{4})-(\d{2})")
 FOOTNOTE = ("Izvještaj ne zamjenjuje originalne dokumente; svaki red ima SHA-256 i /verify link.")
+DEFAULT_BASE = "https://gamai.io"
+QR_SIZE_MM = 18          # printed size of one code; 18 mm scans from an A4 page at arm's length
+QR_MAX_ROWS = 40         # above this many invoices the HTML would grow by megabytes, so codes are dropped
+_SVG_TAG_RE = re.compile(r"<svg\b[^>]*>", re.IGNORECASE)
+_SCRIPT_RE = re.compile(r"<script\b[^>]*>.*?</script\s*>", re.IGNORECASE | re.DOTALL)
+_WIDTH_ATTR_RE = re.compile(r'\swidth\s*=\s*"[^"]*"', re.IGNORECASE)
+_HEIGHT_ATTR_RE = re.compile(r'\sheight\s*=\s*"[^"]*"', re.IGNORECASE)
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -218,13 +233,102 @@ def _problem_tags(entry: Mapping[str, Any]) -> list[str]:
 
 
 # ----------------------------------------------------------------------------------------------------------------
+# QR for the verification link: drawn inline for HTML, as a PNG for the PDF
+# ----------------------------------------------------------------------------------------------------------------
+
+def _qr_svg(url: str, size_mm: int = QR_SIZE_MM) -> str | None:
+    """A standalone SVG of `url`, scaled to `size_mm`, or None when no encoder is installed.
+
+    `qr.svg()` may come from segno or qrcode, which both emit a millimetre-sized canvas; the width/height on the
+    root tag is rewritten so the paper copy is the same size on every host, while the viewBox keeps the modules
+    square. Any `<script>` is stripped even though neither encoder emits one - the report must never execute.
+    """
+    try:
+        raw = qr.svg(url, scale=3)
+    except Exception:  # noqa: BLE001 - an encoder that fails is "no QR in this cell", not a broken report
+        return None
+    if not raw:
+        return None
+    raw = _SCRIPT_RE.sub("", raw).strip()
+    raw = re.sub(r"^<\?xml\b[^>]*\?>\s*", "", raw)   # an XML declaration inside HTML is noise, not content
+    raw = re.sub(r'\sid="qr-path"', "", raw)         # qrcode reuses this id; 40 copies would repeat it
+    match = _SVG_TAG_RE.search(raw)
+    if not match:
+        return None
+    tag = match.group(0)
+    has_width = bool(_WIDTH_ATTR_RE.search(tag))
+    has_height = bool(_HEIGHT_ATTR_RE.search(tag))
+    if has_width:
+        tag = _WIDTH_ATTR_RE.sub(' width="%dmm"' % size_mm, tag)
+    if has_height:
+        tag = _HEIGHT_ATTR_RE.sub(' height="%dmm"' % size_mm, tag)
+    if not (has_width and has_height):
+        extra = ("" if has_width else ' width="%dmm"' % size_mm) + \
+                ("" if has_height else ' height="%dmm"' % size_mm)
+        if tag.rstrip().endswith("/>"):
+            tag = tag.rstrip()[:-2].rstrip() + extra + " />"
+        else:
+            tag = tag.rstrip()[:-1].rstrip() + extra + ">"
+    return raw[: match.start()] + tag + raw[match.end():]
+
+
+def _qr_policy(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """How this month's codes are drawn: one mode plus the number a caller can print in a summary.
+
+    Modes: `ok` (codes drawn for every row with a token), `none` (nothing to encode), `unavailable`
+    (no encoder installed), `skipped` (too many invoices).
+    """
+    with_token = [row for row in rows if row.get("token")]
+    if not with_token:
+        return {"mode": "none", "count": 0, "tokens": 0, "rows": len(rows)}
+    if not qr.available():
+        return {"mode": "unavailable", "count": 0, "tokens": len(with_token), "rows": len(rows),
+                "encoder": qr.info().get("encoder")}
+    if len(rows) > QR_MAX_ROWS:
+        return {"mode": "skipped", "count": 0, "tokens": len(with_token), "rows": len(rows),
+                "limit": QR_MAX_ROWS}
+    return {"mode": "ok", "count": len(with_token), "tokens": len(with_token), "rows": len(rows)}
+
+
+def _qr_note(policy: Mapping[str, Any]) -> str:
+    """The footnote that explains the column, or "" when there is nothing to explain."""
+    mode = policy.get("mode")
+    if mode == "ok":
+        return ("QR kodovi (%d) vode na javnu stranicu za provjeru; veličina %d mm, bez eksternih resursa."
+                % (int(policy.get("count") or 0), QR_SIZE_MM))
+    if mode == "unavailable":
+        return ("QR nije dostupan: nijedan QR enkoder (segno ili qrcode) nije instaliran na ovom računaru, "
+                "pa kolona Provjera ostaje bez koda; /verify link i SHA-256 su i dalje tačni.")
+    if mode == "skipped":
+        return ("QR izostavljen zbog broja faktura (%d); preko %d faktura fajl bi bio prevelik za štampu. "
+                "/verify link u koloni SHA-256 ostaje." % (int(policy.get("rows") or 0), QR_MAX_ROWS))
+    return ""
+
+
+def _qr_cell(row: Mapping[str, Any], policy: Mapping[str, Any]) -> str:
+    """The "Provjera" cell: an inline SVG, or an honest reason why there is none."""
+    token = str(row.get("token") or "")
+    if not token:
+        return "-"
+    if policy.get("mode") != "ok":
+        return "bez QR"
+    svg = _qr_svg(str(row.get("qr_url") or ""))
+    if not svg:
+        return "bez QR"
+    return ('<span class="qr" title="%s">%s</span>'
+            % (html.escape(str(row.get("qr_url") or ""), quote=True), svg))
+
+
+# ----------------------------------------------------------------------------------------------------------------
 # the report model: computed once, rendered by HTML and (optionally) by reportlab
 # ----------------------------------------------------------------------------------------------------------------
 
-def _prepare(entries: Iterable[Mapping[str, Any]], month: str, meta: Mapping[str, Any] | None) -> dict[str, Any]:
+def _prepare(entries: Iterable[Mapping[str, Any]], month: str, meta: Mapping[str, Any] | None,
+             base: str = DEFAULT_BASE) -> dict[str, Any]:
     entries = list(entries or [])
     month = month or _suggest_month(entries)
     include_undated = bool((meta or {}).get("include_undated", True))
+    base = str(base or DEFAULT_BASE).strip() or DEFAULT_BASE
     tokens = _tokens_by_sha()
 
     selected = []
@@ -268,6 +372,7 @@ def _prepare(entries: Iterable[Mapping[str, Any]], month: str, meta: Mapping[str
             "problems": tags,
             "sha256": sha,
             "token": token,
+            "qr_url": "",
         })
 
         if verdict != "error" and not no_totals and "duplicate" not in tags:
@@ -288,6 +393,11 @@ def _prepare(entries: Iterable[Mapping[str, Any]], month: str, meta: Mapping[str
                     problems[tag].append(line)
 
     state = _evidence_state(meta)
+    policy = _qr_policy(rows)
+    if policy["mode"] == "ok":
+        for row in rows:
+            if row.get("token"):
+                row["qr_url"] = qr.verify_url(base, str(row["token"]))
     return {
         "month": month,
         "label": _month_label(month),
@@ -303,6 +413,7 @@ def _prepare(entries: Iterable[Mapping[str, Any]], month: str, meta: Mapping[str
         "currency_note": str((meta or {}).get("currency_note")
                              or "PDV je obračunat po stopi od 17% (BiH) tamo gdje je dokument iskazuje. "
                                 "Duplikati nisu uključeni u sume."),
+        "qr": dict(policy, base=base),
     }
 
 
@@ -329,6 +440,10 @@ th { background: #fafaf9; font-size: 12px; text-transform: uppercase; letter-spa
 td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 td.sha { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12px; }
 td.sha a { color: #1d4ed8; text-decoration: none; }
+td.qr, th.qr { text-align: center; }
+span.qr { display: inline-block; line-height: 0; }
+span.qr svg { width: 18mm; height: 18mm; display: block; }
+td.no-qr { color: #78716c; font-size: 11px; white-space: nowrap; }
 .verdict { font-weight: 600; white-space: nowrap; }
 .verdict.verified { color: #166534; }
 .verdict.unverified { color: #92400e; }
@@ -444,8 +559,10 @@ def _evidence_html(state: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _row_html(row: Mapping[str, Any]) -> str:
+def _row_html(row: Mapping[str, Any], policy: Mapping[str, Any] | None = None) -> str:
     problems = "; ".join(row.get("problems") or [])
+    cell = _qr_cell(row, policy or {"mode": "ok"})
+    klass = "qr" if cell.startswith('<span class="qr"') else "no-qr"
     return (
         "<tr>"
         "<td>%s</td>"
@@ -457,6 +574,7 @@ def _row_html(row: Mapping[str, Any]) -> str:
         "<td><span class=\"verdict %s\">%s</span></td>"
         "<td>%s</td>"
         "<td class=\"sha\">%s</td>"
+        "<td class=\"%s\">%s</td>"
         "</tr>"
     ) % (
         html.escape(row["supplier"]),
@@ -469,18 +587,29 @@ def _row_html(row: Mapping[str, Any]) -> str:
         html.escape(row["verdict"]),
         html.escape(_short(problems, 70)) or "-",
         _sha_cell(row),
+        klass,
+        cell,
     )
 
 
-def build(entries: Iterable[Mapping[str, Any]], month: str = "", meta: Mapping[str, Any] | None = None) -> str:
+def build(entries: Iterable[Mapping[str, Any]], month: str = "", meta: Mapping[str, Any] | None = None,
+          *, base: str = DEFAULT_BASE) -> str:
     """One standalone, print-friendly HTML report for `month` ("YYYY-MM"); undated rows are included by default.
 
     `meta` may carry `title`, `generated`, `note`, `currency_note`, `include_undated` and an `evidence` override
-    ({"ok", "bad_id", "chain", "count"}) used when the caller already knows the chain state.
+    ({"ok", "bad_id", "chain", "count"}) used when the caller already knows the chain state. `base` is the public
+    site the QR codes point at (`https://gamai.io/verify?id=<token>` by default).
     """
-    model = _prepare(entries, month, meta)
+    return render(entries, month, meta, base=base)[0]
+
+
+def render(entries: Iterable[Mapping[str, Any]], month: str = "", meta: Mapping[str, Any] | None = None,
+           *, base: str = DEFAULT_BASE) -> tuple[str, dict[str, Any]]:
+    """`build()` plus the computed model, so a caller can report how many QR codes were actually drawn."""
+    model = _prepare(entries, month, meta, base)
     counts = model["counts"]
     rows = model["rows"]
+    policy = model["qr"]
 
     counts_html = "".join(
         '<span class="badge">%s <b>%d</b></span>' % (html.escape(label), counts[key])
@@ -494,12 +623,12 @@ def build(entries: Iterable[Mapping[str, Any]], month: str = "", meta: Mapping[s
     )
 
     if rows:
-        body = "\n".join(_row_html(row) for row in rows)
+        body = "\n".join(_row_html(row, policy) for row in rows)
         invoices = (
             "<table id=\"invoices\">\n<thead><tr>"
             "<th>Dobavljač</th><th>Broj</th><th>Datum</th>"
             "<th class=\"num\">Neto</th><th class=\"num\">PDV</th><th class=\"num\">Total</th>"
-            "<th>Verdict</th><th>Problemi</th><th>SHA-256</th>"
+            "<th>Verdict</th><th>Problemi</th><th>SHA-256</th><th class=\"qr\">Provjera</th>"
             "</tr></thead>\n<tbody>\n%s\n</tbody>\n</table>" % body
         )
     else:
@@ -508,8 +637,10 @@ def build(entries: Iterable[Mapping[str, Any]], month: str = "", meta: Mapping[s
 
     note = "<p class=\"sub\">%s</p>" % html.escape(model["note"]) if model["note"] else ""
     title = "%s – %s" % (model["title"], model["label"])
+    qr_note = _qr_note(policy)
+    qr_footnote = "<p>%s</p>" % html.escape(qr_note) if qr_note else ""
 
-    return """<!DOCTYPE html>
+    page = """<!DOCTYPE html>
 <html lang="bs">
 <head>
 <meta charset="utf-8">
@@ -548,6 +679,7 @@ def build(entries: Iterable[Mapping[str, Any]], month: str = "", meta: Mapping[s
 
 <footer>
 <p>%(footnote)s</p>
+%(qr_footnote)s
 <p class="muted">Link vodi na /verify?id=&lt;token&gt;; red bez evidence tokena prikazuje samo SHA-256.</p>
 </footer>
 </main>
@@ -565,7 +697,9 @@ def build(entries: Iterable[Mapping[str, Any]], month: str = "", meta: Mapping[s
         "problems": _problems_html(model["problems"]),
         "evidence": _evidence_html(model["evidence"]),
         "footnote": html.escape(FOOTNOTE),
+        "qr_footnote": qr_footnote,
     }
+    return page, model
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -645,15 +779,18 @@ def _pdf_font() -> str:
 
 
 def to_pdf(html_or_entries: Any, path: str | Path, *, month: str = "",
-           meta: Mapping[str, Any] | None = None) -> str | None:
+           meta: Mapping[str, Any] | None = None, base: str = DEFAULT_BASE) -> str | None:
     """Render the report as PDF with reportlab platypus; returns the written path, or None when unavailable.
 
     Accepts either the HTML string from `build()` (its invoice table and title are read back) or the entries list.
-    A missing `reportlab` is a normal, reported outcome - the HTML report is the promised artefact, the PDF is a
-    convenience.
+    With the entries list every invoice that has a token also gets its QR as an image, written to a temporary
+    directory and removed in a `finally`, so a failed build cannot leave PNGs behind. A missing `reportlab` is a
+    normal, reported outcome - the HTML report is the promised artefact, the PDF is a convenience.
     """
     if not PDF_AVAILABLE:
         return None
+
+    tmpdir: str | None = None   # holds the QR PNGs; removed in the finally below, never left in /tmp
 
     styles = getSampleStyleSheet()
     font = _pdf_font()
@@ -683,7 +820,7 @@ def to_pdf(html_or_entries: Any, path: str | Path, *, month: str = "",
         else:
             story.append(Paragraph(html.escape("Tabela faktura je prazna."), body_style))
     else:
-        model = _prepare(html_or_entries, month, meta)
+        model = _prepare(html_or_entries, month, meta, base)
         story = [
             Paragraph(html.escape("%s – %s" % (model["title"], model["label"])), title_style),
             Spacer(1, 4 * mm),
@@ -698,10 +835,18 @@ def to_pdf(html_or_entries: Any, path: str | Path, *, month: str = "",
                 % (currency, _money(bucket["net"]), _money(bucket["vat"]), _money(bucket["total"]),
                    bucket["count"])), body_style))
         story.append(Spacer(1, 5 * mm))
-        data = [[Paragraph(html.escape(h), head_style) for h in
-                 ("Dobavljač", "Broj", "Datum", "Neto", "PDV", "Total", "Verdict", "Problemi", "SHA-256")]]
-        for row in model["rows"]:
-            data.append([
+
+        policy = model["qr"]
+        qr_enabled = policy.get("mode") == "ok"
+        if qr_enabled:
+            tmpdir = tempfile.mkdtemp(prefix="report-qr-")
+
+        headers = ["Dobavljač", "Broj", "Datum", "Neto", "PDV", "Total", "Verdict", "Problemi", "SHA-256"]
+        if qr_enabled:
+            headers.append("Provjera")
+        data = [[Paragraph(html.escape(h), head_style) for h in headers]]
+        for index, row in enumerate(model["rows"]):
+            cells: list[Any] = [
                 Paragraph(html.escape(row["supplier"]), cell_style),
                 Paragraph(html.escape(row["invoice_no"]), cell_style),
                 Paragraph(html.escape(row["date"]), cell_style),
@@ -711,9 +856,28 @@ def to_pdf(html_or_entries: Any, path: str | Path, *, month: str = "",
                 Paragraph(html.escape(row["verdict"]), cell_style),
                 Paragraph(html.escape(_short("; ".join(row["problems"]), 45)) or "-", cell_style),
                 Paragraph(html.escape(row["sha256"][:12]) or "-", cell_style),
-            ])
-        table = Table(data, repeatRows=1, colWidths=[38 * mm, 22 * mm, 18 * mm, 18 * mm, 16 * mm, 20 * mm,
-                                                     20 * mm, 32 * mm, 22 * mm])
+            ]
+            if qr_enabled:
+                png_path = ""
+                if row.get("token") and tmpdir:
+                    candidate = str(Path(tmpdir) / ("qr-%d.png" % index))
+                    try:
+                        written = qr.png(str(row.get("qr_url") or ""), candidate, box_size=4)
+                    except Exception:  # noqa: BLE001 - a code that cannot be drawn is reported in the cell
+                        written = False
+                    if written and Path(candidate).is_file():
+                        png_path = candidate
+                if png_path:
+                    cells.append(Image(png_path, width=12 * mm, height=12 * mm))
+                else:
+                    cells.append(Paragraph("bez QR", cell_style))
+            data.append(cells)
+
+        if qr_enabled:
+            widths = [30 * mm, 17 * mm, 15 * mm, 14 * mm, 13 * mm, 16 * mm, 16 * mm, 27 * mm, 18 * mm, 18 * mm]
+        else:
+            widths = [38 * mm, 22 * mm, 18 * mm, 18 * mm, 16 * mm, 20 * mm, 20 * mm, 32 * mm, 22 * mm]
+        table = Table(data, repeatRows=1, colWidths=widths)
         table.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1c1917")),
             ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#d6d3d1")),
@@ -731,6 +895,9 @@ def to_pdf(html_or_entries: Any, path: str | Path, *, month: str = "",
         else:
             text = "Lanac dokaza: nije provjeren."
         story.append(Paragraph(html.escape(text), body_style))
+        qr_note = _qr_note(policy)
+        if qr_note:
+            story.append(Paragraph(html.escape(qr_note), body_style))
         story.append(Paragraph(html.escape(FOOTNOTE), body_style))
 
     target = Path(path)
@@ -740,5 +907,9 @@ def to_pdf(html_or_entries: Any, path: str | Path, *, month: str = "",
         leftMargin=10 * mm, rightMargin=10 * mm, topMargin=10 * mm, bottomMargin=12 * mm,
         title="Mjesečni izvještaj", author="GAMA Floor Copilot",
     )
-    doc.build(story)
+    try:
+        doc.build(story)
+    finally:
+        if tmpdir:
+            shutil.rmtree(tmpdir, ignore_errors=True)   # the PNGs were only an intermediate
     return str(target)

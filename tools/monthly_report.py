@@ -73,20 +73,26 @@ def load_entries(source: str | Path, workdir: str | Path | None = None,
 
 def run(source: str | Path, month: str = "", out: str | Path = "", pdf: str | Path | None = None,
         meta: dict | None = None, workdir: str | Path | None = None,
-        rules: dict | None = None, lang: str = "bos") -> dict[str, Any]:
-    """Build the HTML (and optionally the PDF); returns a small, printable result the CLI and tests can share."""
+        rules: dict | None = None, lang: str = "bos",
+        base: str = report.DEFAULT_BASE) -> dict[str, Any]:
+    """Build the HTML (and optionally the PDF); returns a small, printable result the CLI and tests can share.
+
+    `base` is the public site the QR codes point at; the result reports how many codes were actually drawn
+    (`qr`), so the CLI can print it instead of leaving the reader to count them.
+    """
     entries = load_entries(source, workdir=workdir, rules=rules, lang=lang)
     month = month or (meta or {}).get("month") or report._suggest_month(entries)
     if not MONTH_RE.match(month):
         raise ValueError("--month mora biti YYYY-MM, dobio sam %r" % month)
 
-    html_text = report.build(entries, month, meta)
+    html_text, model = report.render(entries, month, meta, base=base)
     target = Path(out) if out else Path("izvjestaj-%s.html" % month)
     if target.is_dir():
         target = target / ("izvjestaj-%s.html" % month)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(html_text, encoding="utf-8")
 
+    qr_policy = model["qr"]
     result: dict[str, Any] = {
         "entries": len(entries),
         "month": month,
@@ -94,6 +100,9 @@ def run(source: str | Path, month: str = "", out: str | Path = "", pdf: str | Pa
         "html_bytes": target.stat().st_size,
         "pdf": None,
         "pdf_skipped": None,
+        "base": qr_policy.get("base", base),
+        "qr": int(qr_policy.get("count") or 0),
+        "qr_mode": qr_policy.get("mode"),
     }
 
     if pdf is not None:
@@ -101,7 +110,7 @@ def run(source: str | Path, month: str = "", out: str | Path = "", pdf: str | Pa
         if not report.PDF_AVAILABLE:
             result["pdf_skipped"] = "reportlab nije instaliran; PDF preskočen, HTML je izvještaj."
         else:
-            written = report.to_pdf(entries, pdf_target, month=month, meta=meta)
+            written = report.to_pdf(entries, pdf_target, month=month, meta=meta, base=base)
             if written is None:
                 result["pdf_skipped"] = "reportlab nije dostupan; PDF preskočen, HTML je izvještaj."
             else:
@@ -118,6 +127,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", default="", help="HTML izlaz (default: izvjestaj-YYYY-MM.html)")
     ap.add_argument("--pdf", nargs="?", const="", default=None,
                     help="opciono: PDF izlaz (bez vrijednosti = isto ime sa .pdf); traži reportlab")
+    ap.add_argument("--base", default=report.DEFAULT_BASE,
+                    help="javni sajt na koji vodi QR u koloni Provjera (default: %(default)s)")
     ap.add_argument("--rules", help="supplier rules JSON za batch putanju")
     ap.add_argument("--lang", default="bos", help="Tesseract jezik za OCR fallback (default: bos)")
     args = ap.parse_args(argv)
@@ -126,13 +137,22 @@ def main(argv: list[str] | None = None) -> int:
     if args.rules:
         rules = json.loads(Path(args.rules).read_text(encoding="utf-8"))
     try:
-        result = run(args.source, month=args.month, out=args.out, pdf=args.pdf, rules=rules, lang=args.lang)
+        result = run(args.source, month=args.month, out=args.out, pdf=args.pdf, rules=rules, lang=args.lang,
+                     base=args.base)
     except (FileNotFoundError, ValueError) as exc:
         print("greška: %s" % exc, file=sys.stderr)
         return 1
 
     print("%d dokumenata → %s (%d B), mjesec %s"
           % (result["entries"], result["html"], result["html_bytes"], result["month"]))
+    if result["qr_mode"] == "ok":
+        print("QR: %d kod(ova) ubačeno (18 mm, %s)." % (result["qr"], result["base"]))
+    elif result["qr_mode"] == "unavailable":
+        print("QR: 0 — nijedan QR enkoder (segno/qrcode) nije instaliran; kolona Provjera kaže 'bez QR'.")
+    elif result["qr_mode"] == "skipped":
+        print("QR: 0 — izostavljeno zbog broja faktura (>%d)." % report.QR_MAX_ROWS)
+    else:
+        print("QR: 0 — nema faktura sa tokenom u ovom mjesecu.")
     if result["pdf_skipped"]:
         print("PDF: %s" % result["pdf_skipped"])
     elif result["pdf"]:

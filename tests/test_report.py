@@ -213,6 +213,158 @@ class Problems(ReportBase):
         self.assertIn("Nema prijavljenih problema", page)
 
 
+class QrColumn(ReportBase):
+    """The inline SVG in the "Provjera" column: present with a token, honest without one."""
+
+    def test_qr_appears_for_a_row_with_a_token(self):
+        if not report.qr.available():
+            self.skipTest("nijedan QR enkoder nije instaliran")
+        page = report.build([entry(token="Tok-ABC_123")], "2026-11")
+        self.assertIn('<th class="qr">Provjera</th>', page)
+        self.assertEqual(page.count("<svg"), 1)
+        self.assertIn('width="18mm"', page)
+        self.assertIn('height="18mm"', page)
+        self.assertIn('class="qr"', page)
+        self.assertIn("QR kodovi (1)", page)
+        self.assertNotIn("<script", page.lower())
+
+    def test_column_stays_without_encoder_and_says_why(self):
+        with mock.patch.object(report.qr, "available", return_value=False):
+            page = report.build([entry(token="Tok-ABC_123")], "2026-11")
+        self.assertIn('<th class="qr">Provjera</th>', page)
+        self.assertNotIn("<svg", page)
+        self.assertIn("bez QR", page)
+        self.assertIn("QR nije dostupan", page)
+        self.assertIn("segno ili qrcode", page)
+
+    def test_column_is_present_even_when_no_row_has_a_token(self):
+        page = report.build([entry()], "2026-11")
+        self.assertIn('<th class="qr">Provjera</th>', page)
+        self.assertNotIn("<svg", page)
+        self.assertNotIn("QR nije dostupan", page)   # nothing to explain: there was nothing to encode
+
+    def test_more_than_40_invoices_skips_the_codes(self):
+        entries = [entry(file="f%d.pdf" % i, sha256=("%064x" % i), token="tok-%d" % i,
+                         data={"invoice_no": str(i)}) for i in range(41)]
+        page, model = report.render(entries, "2026-11")
+        self.assertEqual(model["qr"]["mode"], "skipped")
+        self.assertEqual(model["qr"]["count"], 0)
+        self.assertNotIn("<svg", page)
+        self.assertIn("QR izostavljen zbog broja faktura (41)", page)
+        self.assertIn("bez QR", page)
+
+    def test_exactly_40_invoices_still_get_codes(self):
+        if not report.qr.available():
+            self.skipTest("nijedan QR enkoder nije instaliran")
+        entries = [entry(file="f%d.pdf" % i, sha256=("%064x" % i), token="tok-%d" % i,
+                         data={"invoice_no": str(i)}) for i in range(40)]
+        page, model = report.render(entries, "2026-11")
+        self.assertEqual(model["qr"]["mode"], "ok")
+        self.assertEqual(page.count("<svg"), 40)
+
+    def test_base_is_used_in_the_encoded_url(self):
+        if not report.qr.available():
+            self.skipTest("nijedan QR enkoder nije instaliran")
+        captured = []
+
+        def fake_svg(text, scale=3):
+            captured.append(text)
+            return '<svg xmlns="http://www.w3.org/2000/svg" width="9.9mm" height="9.9mm"></svg>'
+
+        with mock.patch.object(report.qr, "svg", fake_svg):
+            page = report.build([entry(token="Tok-ABC_123")], "2026-11",
+                                base="https://test.example/")
+        self.assertEqual(captured, ["https://test.example/verify?id=Tok-ABC_123"])
+        self.assertIn('<span class="qr" title="https://test.example/verify?id=Tok-ABC_123">', page)
+        self.assertNotIn("https://test.example//verify", page)
+
+    def test_verify_url_has_no_double_slash(self):
+        self.assertEqual(report.qr.verify_url("https://gamai.io/", "t"), "https://gamai.io/verify?id=t")
+        self.assertEqual(report.qr.verify_url("https://gamai.io///", "t"), "https://gamai.io/verify?id=t")
+        self.assertEqual(report.qr.verify_url("https://gamai.io", "t"), "https://gamai.io/verify?id=t")
+
+    def test_token_is_escaped_in_the_qr_cell_and_link(self):
+        nasty = 'x"><script>alert(1)</script>'
+        page = report.build([entry(token=nasty)], "2026-11")
+        self.assertNotIn("<script>", page)
+        self.assertIn("&lt;script&gt;", page)
+        self.assertIn('href="/verify?id=x&quot;&gt;&lt;script&gt;', page)
+
+    def test_svg_is_scaled_and_has_no_script(self):
+        if not report.qr.available():
+            self.skipTest("nijedan QR enkoder nije instaliran")
+        svg = report._qr_svg("https://gamai.io/verify?id=t")
+        self.assertIsNotNone(svg)
+        self.assertTrue(svg.lstrip().startswith("<?xml") or svg.lstrip().startswith("<svg"))
+        self.assertIn('width="18mm"', svg)
+        self.assertIn('height="18mm"', svg)
+        self.assertIn("viewBox=", svg)
+        self.assertNotIn("<script", svg.lower())
+
+    def test_qr_svg_failure_falls_back_to_text(self):
+        with mock.patch.object(report.qr, "svg", side_effect=RuntimeError("encoder broke")):
+            page = report.build([entry(token="Tok-1")], "2026-11")
+        self.assertIn("bez QR", page)
+        self.assertNotIn("<svg", page)
+
+
+class PdfQr(ReportBase):
+    """The PDF variant: a PNG per invoice, written to a temp dir that must not survive the build."""
+
+    def test_pdf_embeds_a_qr_image_for_a_token(self):
+        if not report.PDF_AVAILABLE or not report.qr.available():
+            self.skipTest("reportlab ili QR enkoder nije instaliran")
+        target = self.tmp / "with-qr.pdf"
+        written = report.to_pdf([entry(token="Tok-ABC_123")], target)
+        self.assertEqual(written, str(target))
+        data = target.read_bytes()
+        self.assertTrue(data.startswith(b"%PDF"))
+        self.assertIn(b"/Subtype /Image", data)  # the QR is a real image object, not a caption
+
+    def test_pdf_without_tokens_has_no_image(self):
+        if not report.PDF_AVAILABLE:
+            self.skipTest("reportlab nije instaliran")
+        target = self.tmp / "plain.pdf"
+        self.assertIsNotNone(report.to_pdf([entry()], target))
+        self.assertNotIn(b"/Subtype /Image", target.read_bytes())
+
+    def test_qr_temp_dir_is_removed(self):
+        if not report.PDF_AVAILABLE or not report.qr.available():
+            self.skipTest("reportlab ili QR enkoder nije instaliran")
+        created = []
+        real_mkdtemp = tempfile.mkdtemp
+
+        def fake_mkdtemp(*args, **kwargs):
+            kwargs["dir"] = str(self.tmp)
+            path = real_mkdtemp(*args, **kwargs)
+            created.append(path)
+            return path
+
+        with mock.patch.object(report.tempfile, "mkdtemp", fake_mkdtemp):
+            written = report.to_pdf([entry(token="Tok-ABC_123")], self.tmp / "clean.pdf")
+        self.assertIsNotNone(written)
+        self.assertTrue(created, "PDF sa QR-om je morao napraviti privremeni direktorij")
+        for path in created:
+            self.assertFalse(pathlib.Path(path).exists(), "tmp QR direktorij nije obrisan")
+
+    def test_pdf_accepts_base_for_the_qr(self):
+        if not report.PDF_AVAILABLE or not report.qr.available():
+            self.skipTest("reportlab ili QR enkoder nije instaliran")
+        target = self.tmp / "base.pdf"
+        captured = []
+
+        def fake_png(text, path, box_size=6, border=2):
+            captured.append(text)
+            real_png(text, path, box_size=box_size, border=border)
+            return True
+
+        real_png = report.qr.png
+        with mock.patch.object(report.qr, "png", fake_png):
+            self.assertIsNotNone(report.to_pdf([entry(token="Tok-1")], target,
+                                               base="https://qr.example"))
+        self.assertEqual(captured, ["https://qr.example/verify?id=Tok-1"])
+
+
 class Pdf(ReportBase):
     def test_pdf_is_skipped_without_reportlab(self):
         target = self.tmp / "r.pdf"
@@ -284,6 +436,36 @@ class Cli(ReportBase):
             code = monthly_report.main([str(self.tmp / "nope.jsonl")])
         self.assertEqual(code, 1)
         self.assertIn("nema ulaza", err.getvalue())
+
+    def test_run_counts_the_qr_codes_it_embedded(self):
+        source = self._jsonl([entry(token="Tok-1"),
+                              entry(file="b.pdf", sha256="e" * 64, token="Tok-2")])
+        result = monthly_report.run(source, month="2026-11", out=self.tmp / "q.html")
+        if not report.qr.available():
+            self.assertEqual(result["qr"], 0)
+            self.assertEqual(result["qr_mode"], "unavailable")
+            return
+        self.assertEqual(result["qr"], 2)
+        self.assertEqual(result["qr_mode"], "ok")
+        self.assertEqual((self.tmp / "q.html").read_text(encoding="utf-8").count("<svg"), 2)
+
+    def test_cli_reports_the_qr_count_and_honours_base(self):
+        source = self._jsonl([entry(token="Tok-1")])
+        captured = []
+
+        def fake_svg(text, scale=3):
+            captured.append(text)
+            return '<svg xmlns="http://www.w3.org/2000/svg" width="9.9mm" height="9.9mm"></svg>'
+
+        out = self.tmp / "cli.html"
+        with mock.patch.object(report.qr, "svg", fake_svg), contextlib.redirect_stdout(io.StringIO()) as stdout:
+            code = monthly_report.main([str(source), "--month", "2026-11", "--out", str(out),
+                                        "--base", "http://127.0.0.1:8000"])
+        self.assertEqual(code, 0)
+        if report.qr.available():
+            self.assertIn("QR: 1 kod", stdout.getvalue())
+            self.assertEqual(captured, ["http://127.0.0.1:8000/verify?id=Tok-1"])
+        self.assertTrue(out.exists())
 
 
 if __name__ == "__main__":

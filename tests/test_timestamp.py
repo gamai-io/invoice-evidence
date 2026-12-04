@@ -1,8 +1,11 @@
-"""RFC 3161 timestamps: request bytes, reply parsing, fail-closed paths, no network.
+"""RFC 3161 timestamps: request bytes, reply parsing, CMS verification, fail closed.
 
 The synthetic replies are built here with a second, independent little DER writer (not the
 one in `timestamp.py`), so a parser bug cannot be hidden by reusing the encoder that made
-the input. Nothing in this file talks to a TSA; the "offline" case uses a closed port.
+the input. Signature tests use the real FreeTSA reply captured 2026-12-04 plus FreeTSA's
+public root certificate (tests/fixtures/freetsa_cacert.crt); the original query is rebuilt
+from the reply's messageImprint and nonce, which is exactly what it carried. Nothing in
+this file talks to a TSA; the "offline" case uses a closed port.
 """
 from __future__ import annotations
 
@@ -10,17 +13,27 @@ import base64
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
+import stamp
+
 import timestamp
+
+FIXTURES = ROOT / "tests" / "fixtures"
+FREETSA_REPLY = FIXTURES / "freetsa_2026-12-04.tsr"
+FREETSA_CA = FIXTURES / "freetsa_cacert.crt"
+OPENSSL = shutil.which("openssl")
+NO_OPENSSL = "openssl not installed - cannot verify the CMS signature"
 
 SHA256_OID_DER = bytes.fromhex("0609608648016503040201")
 SIGNED_DATA_OID = "1.2.840.113549.1.7.2"
@@ -249,7 +262,7 @@ class StampTool(unittest.TestCase):
                 capture_output=True, text=True, timeout=20, check=False,
                 env={**os.environ, "no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"},
             )
-            self.assertEqual(proc.returncode, 2, proc.stderr)
+            self.assertEqual(proc.returncode, 1, proc.stderr)
             payload = json.loads(out.read_text(encoding="utf-8"))
             for key in ("ok", "gen_time", "serial", "digest", "reply_b64", "reason"):
                 self.assertIn(key, payload)
@@ -264,6 +277,162 @@ class StampTool(unittest.TestCase):
             capture_output=True, text=True, timeout=20, check=False,
         )
         self.assertEqual(proc.returncode, 1)
+
+
+def _b64(raw: bytes) -> str:
+    return base64.b64encode(raw).decode("ascii")
+
+
+def _real_request_der(digest_hex: str | None = None, nonce: int | None = None) -> bytes:
+    """The query that produced the fixture: same digest and nonce, rebuilt from the token."""
+    parsed = timestamp.parse_reply(FREETSA_REPLY.read_bytes())
+    digest_hex = digest_hex or parsed["imprint_hex"]
+    if nonce is None:
+        nonce = int(parsed["nonce"])
+    der, _ = timestamp.build_timestamp_request(digest_hex, nonce=nonce)
+    return der
+
+
+class SignatureVerification(unittest.TestCase):
+    def test_request_tsa_keeps_the_raw_request(self):
+        result = timestamp.request_tsa("ab" * 32, url="http://127.0.0.1:9/", timeout=2)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["request_b64"], "the query must be kept even when the POST fails")
+        self.assertEqual(base64.b64decode(result["request_b64"])[0], 0x30)
+
+    def test_empty_inputs_fail_closed_without_raising(self):
+        cases = [
+            ("", "", "empty timestamp reply"),
+            (_b64(FREETSA_REPLY.read_bytes()), "", "empty timestamp request"),
+            ("!!!not-base64!!!", _b64(_real_request_der()), "base64"),
+        ]
+        for reply_b64, request_b64, expected in cases:
+            with self.subTest(expected=expected):
+                result = timestamp.verify_signature(reply_b64, request_b64)
+                self.assertEqual(set(result), {"ok", "verified", "reason"})
+                self.assertFalse(result["ok"])
+                self.assertFalse(result["verified"])
+                self.assertIn(expected, result["reason"])
+
+    def test_synthetic_pair_is_not_verified_but_does_not_crash(self):
+        digest = bytes(range(32))
+        reply = _b64(make_reply(digest, with_certificates=True))
+        request = _b64(timestamp.build_timestamp_request(digest.hex())[0])
+        result = timestamp.verify_signature(reply, request)
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["verified"])
+        self.assertTrue(result["reason"])
+
+    def test_missing_openssl_is_named_exactly(self):
+        with mock.patch.object(timestamp.shutil, "which", return_value=None):
+            result = timestamp.verify_signature(
+                _b64(FREETSA_REPLY.read_bytes()), _b64(_real_request_der()))
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["reason"], "openssl not installed")
+
+    @unittest.skipUnless(OPENSSL, NO_OPENSSL)
+    def test_real_freetsa_reply_verifies_with_its_ca(self):
+        result = timestamp.verify_signature(
+            _b64(FREETSA_REPLY.read_bytes()), _b64(_real_request_der()),
+            ca_file=str(FREETSA_CA))
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["reason"], "")
+
+    @unittest.skipUnless(OPENSSL, NO_OPENSSL)
+    def test_real_reply_fails_against_the_wrong_trust_store(self):
+        result = timestamp.verify_signature(
+            _b64(FREETSA_REPLY.read_bytes()), _b64(_real_request_der()))
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["verified"])
+        self.assertIn("FAILED", result["reason"])
+
+    @unittest.skipUnless(OPENSSL, NO_OPENSSL)
+    def test_nonexistent_ca_file_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = pathlib.Path(tmp) / "no-such-ca.pem"
+            result = timestamp.verify_signature(
+                _b64(FREETSA_REPLY.read_bytes()), _b64(_real_request_der()),
+                ca_file=str(missing))
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["verified"])
+        self.assertTrue(result["reason"])
+
+    @unittest.skipUnless(OPENSSL, NO_OPENSSL)
+    def test_request_for_a_different_digest_does_not_verify(self):
+        result = timestamp.verify_signature(
+            _b64(FREETSA_REPLY.read_bytes()),
+            _b64(_real_request_der(digest_hex="00" * 32, nonce=int(
+                timestamp.parse_reply(FREETSA_REPLY.read_bytes())["nonce"]))),
+            ca_file=str(FREETSA_CA))
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["verified"])
+        self.assertTrue(result["reason"])
+
+
+class StampVerify(unittest.TestCase):
+    def test_stamp_file_marks_a_real_signature_verified(self):
+        reply_b64 = _b64(FREETSA_REPLY.read_bytes())
+        request_b64 = _b64(_real_request_der())
+        fake_tsa = {
+            "ok": True, "reason": "", "digest": timestamp.parse_reply(
+                FREETSA_REPLY.read_bytes())["imprint_hex"],
+            "reply_b64": reply_b64, "request_b64": request_b64, "gen_time": "2026-12-04T18:35:10Z",
+            "serial": "185479356", "status": "granted", "certificate_present": True,
+            "signature_checked": False,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            source = pathlib.Path(tmp) / "doc.txt"
+            source.write_bytes(b"sentinel")
+            with mock.patch.object(timestamp, "request_tsa", return_value=fake_tsa):
+                payload = stamp.stamp_file(source, verify=True, ca_file=str(FREETSA_CA))
+        self.assertTrue(payload["ok"], payload)
+        self.assertTrue(payload["verified"], payload)
+        self.assertTrue(payload["signature_checked"])
+        self.assertEqual(payload["verify_reason"], "")
+        self.assertEqual(payload["request_b64"], request_b64)
+
+    def test_stamp_file_without_verify_says_it_did_not_check(self):
+        fake_tsa = {"ok": True, "reason": "", "digest": "ab" * 32, "reply_b64": "AA==",
+                    "request_b64": "AA==", "gen_time": "t", "serial": "1", "status": "granted",
+                    "certificate_present": True, "signature_checked": False}
+        with tempfile.TemporaryDirectory() as tmp:
+            source = pathlib.Path(tmp) / "doc.txt"
+            source.write_bytes(b"sentinel")
+            with mock.patch.object(timestamp, "request_tsa", return_value=fake_tsa):
+                payload = stamp.stamp_file(source)
+        self.assertTrue(payload["ok"])
+        self.assertFalse(payload["verified"])
+        self.assertFalse(payload["signature_checked"])
+        self.assertIn("no --verify", payload["verify_reason"])
+
+
+class StampVerifyExitCodes(unittest.TestCase):
+    def _payload(self, ok: bool, verified: bool) -> dict:
+        return {"ok": ok, "gen_time": "2026-12-04T18:35:10Z", "serial": "1",
+                "digest": "ab" * 32, "reply_b64": "AA==", "request_b64": "AA==",
+                "reason": "" if ok else "tsa unreachable", "status": "granted" if ok else None,
+                "signature_checked": ok, "verified": verified,
+                "verify_reason": "" if verified else "Verification: FAILED",
+                "certificate_present": True, "tsa_url": "x", "file": "x"}
+
+    def _main(self, payload: dict) -> int:
+        with tempfile.TemporaryDirectory() as tmp:
+            source = pathlib.Path(tmp) / "doc.txt"
+            source.write_bytes(b"sentinel")
+            out = pathlib.Path(tmp) / "stamp.json"
+            with mock.patch.object(stamp, "stamp_file", return_value=payload):
+                return stamp.main(["--file", str(source), "--verify", "--out", str(out)])
+
+    def test_exit_0_when_stamped_and_verified(self):
+        self.assertEqual(self._main(self._payload(True, True)), 0)
+
+    def test_exit_2_when_stamped_but_not_verified(self):
+        self.assertEqual(self._main(self._payload(True, False)), 2)
+
+    def test_exit_1_when_no_stamp(self):
+        self.assertEqual(self._main(self._payload(False, False)), 1)
 
 
 if __name__ == "__main__":

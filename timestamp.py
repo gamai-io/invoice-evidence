@@ -8,12 +8,17 @@ What this module does, exactly:
 * POSTs it as `application/timestamp-query` to a TSA;
 * parses the `TimeStampResp` far enough to report the PKI status, `genTime` and
   `serialNumber`, and keeps the whole reply (base64) as evidence;
-* says nothing it cannot prove: the TSA signature is **not** checked here, so every
-  result carries `signature_checked: False` and `certificate_present` tells the caller
-  whether a certificate was even in the reply.
+* keeps the exact request bytes too (`request_b64`), because a CMS signature can only be
+  checked against the query it answers;
+* says nothing it cannot prove: `request_tsa` does **not** check the TSA signature, so its
+  results carry `signature_checked: False` and `certificate_present` tells the caller
+  whether a certificate was even in the reply. `verify_signature()` does the cryptographic
+  check separately, by running `openssl ts -verify` (openssl is a system tool, not a Python
+  dependency).
 
 If the reply cannot be parsed the result is `{"ok": False, "reason": ...}`. There is no
-path that turns a missing/denied/garbled reply into `ok: True`.
+path that turns a missing/denied/garbled reply into `ok: True`, and no path that turns a
+failed `openssl ts -verify` into `verified: True`.
 """
 from __future__ import annotations
 
@@ -21,10 +26,14 @@ import base64
 import hashlib
 import re
 import secrets
+import shutil
+import subprocess
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 # --- fixed identifiers (DER, not ASCII) ---------------------------------------------
@@ -459,6 +468,7 @@ def request_tsa(digest_hex: str, url: str | None = None, timeout: float = _TSA_T
         "reason": "",
         "digest": (digest_hex or "").strip(),
         "reply_b64": "",
+        "request_b64": "",
         "gen_time": None,
         "serial": None,
         "status": None,
@@ -484,6 +494,8 @@ def request_tsa(digest_hex: str, url: str | None = None, timeout: float = _TSA_T
     except (ValueError, TypeError) as exc:  # defensive; digest was already validated
         base["reason"] = f"cannot build timestamp request: {exc}"
         return base
+    # Kept even if the POST fails: `openssl ts -verify` needs the query, not just its digest.
+    base["request_b64"] = base64.b64encode(request_der).decode("ascii")
 
     try:
         status_code, content_type, reply = _post(url, request_der, timeout)
@@ -528,3 +540,85 @@ def request_tsa(digest_hex: str, url: str | None = None, timeout: float = _TSA_T
         return base
     base["ok"] = True
     return base
+
+
+# --- signature verification (system openssl) ----------------------------------------
+
+
+def _b64_bytes(value: str, what: str) -> tuple[bytes | None, str]:
+    try:
+        raw = base64.b64decode(value, validate=True)
+    except (ValueError, TypeError) as exc:
+        return None, f"{what} is not valid base64: {exc}"
+    if not raw:
+        return None, f"empty {what}"
+    return raw, ""
+
+
+def verify_signature(reply_b64: str, request_b64: str, ca_file: str | None = None,
+                     timeout: float = 20) -> dict[str, Any]:
+    """Verify the CMS signature of a TimeStampResp against the query it answers.
+
+    Runs `openssl ts -verify -in reply.tsr -queryfile req.tsq` with either `-CAfile
+    <ca_file>` or the system trust store (`-CApath /etc/ssl/certs`). The result is
+    `{"ok": bool, "verified": bool, "reason": str}`; `verified` is True only when openssl
+    prints `Verification: OK`. Missing openssl, unreadable inputs, a bad CA, an expired
+    certificate or a request/reply mismatch all end as `ok: False`, never as success.
+    """
+    result: dict[str, Any] = {"ok": False, "verified": False, "reason": ""}
+    if not reply_b64 or not isinstance(reply_b64, str):
+        result["reason"] = "empty timestamp reply"
+        return result
+    if not request_b64 or not isinstance(request_b64, str):
+        result["reason"] = "empty timestamp request"
+        return result
+    reply, error = _b64_bytes(reply_b64, "timestamp reply")
+    if reply is None:
+        result["reason"] = error
+        return result
+    request, error = _b64_bytes(request_b64, "timestamp request")
+    if request is None:
+        result["reason"] = error
+        return result
+
+    openssl = shutil.which("openssl")
+    if not openssl:
+        result["reason"] = "openssl not installed"
+        return result
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="gama-ts-verify-") as tmp:
+            reply_path = Path(tmp) / "reply.tsr"
+            request_path = Path(tmp) / "req.tsq"
+            reply_path.write_bytes(reply)
+            request_path.write_bytes(request)
+            command = [openssl, "ts", "-verify",
+                       "-in", str(reply_path), "-queryfile", str(request_path)]
+            if ca_file:
+                command += ["-CAfile", str(ca_file)]
+            else:
+                command += ["-CApath", "/etc/ssl/certs"]
+            completed = subprocess.run(command, capture_output=True, text=True,
+                                       timeout=timeout, check=False)
+    except subprocess.TimeoutExpired:
+        result["reason"] = "openssl ts -verify timed out"
+        return result
+    except FileNotFoundError:
+        result["reason"] = "openssl not installed"
+        return result
+    except OSError as exc:
+        result["reason"] = f"cannot run openssl: {exc}"
+        return result
+
+    output = "\n".join(part for part in (completed.stdout, completed.stderr) if part)
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    # The literal token openssl prints on success; nothing else counts as verified.
+    if "Verification: OK" in lines:
+        result.update({"ok": True, "verified": True, "reason": ""})
+        return result
+    # openssl ends with the verdict line ("Verification: FAILED"); prefer it over the
+    # preceding diagnostic, which is the last line of stderr rather than of the check.
+    verdict = [line for line in lines if line.startswith("Verification:")]
+    result["reason"] = verdict[-1] if verdict else (lines[-1] if lines else (
+        f"openssl ts -verify failed (exit {completed.returncode})"))
+    return result

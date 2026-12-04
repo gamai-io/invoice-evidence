@@ -147,6 +147,7 @@ evidence.py          SQLite evidence store
 web/index.html       single page UI
 samples/             synthetic invoice and part images
 tests/               evidence-gate tests (no model)
+tools/batch_extract.py  folder of PDFs → CSV + JSONL + summary, through the offline reader
 ```
 
 ## Privacy
@@ -214,3 +215,33 @@ python3 tools/measure_pdf.py --dir out/pdfs --via auto                   # real 
 Measured today on the repository's own synthetic scans (11 clean, 4 planted defects): **0 false verifications, 4
 defects caught, 0 false refusals, 3.0 s per invoice**. That is a regression check, not the pilot: the pilot needs
 real scans.
+
+## Batch mode (2026-12-04)
+
+A folder of PDFs in, one CSV a bookkeeper can open plus the record that backs it:
+
+```bash
+python3 tools/batch_extract.py /root/work/invoices_real --out out/batch
+# 60 files: 35 verified, 25 unverified, 24 without a totals block, 0 errors, 211.62s -> out/batch/out.csv
+```
+
+Every file goes through the offline reader that until now nothing called: `ocr_adapter.extract_any()` (the PDF's
+own text layer first, plain text second, OCR of the first page last) and then the unchanged `invoice_extract.gate`.
+No API key, no vision model, no new dependency. The command writes:
+
+- `out.csv` — **one row per line item**, so description, quantity, unit price and line total leave the evidence
+  payload and land where a bookkeeper works. An invoice whose layout yields no line items still gets one row with
+  the header fields and the verdict; a document that cannot be read gets one row with `verdict=error`.
+- `out.jsonl` — one JSON object per file: the gate's full result, the source used (`pdf-columns`, `pdf-text`,
+  `ocr`, `no-totals`), problems and SHA-256.
+- `summary.json` — file count, `verified`, `unverified`, `no_totals`, `errors`, elapsed seconds and the SHA-256 of
+  every input file.
+
+Columns: `file, supplier, invoice_no, date, currency` are the header; `line_desc, qty, unit_price, line_total` are
+the item; `net, vat_rate, vat, total` are the money (17% is the only rate the gate applies, printed as `0.17`);
+`verdict` is `verified`, `unverified` or `error`; `problems` is the semicolon-joined reason, so an `unverified` row
+says why. When the document printed no totals block, the money cells stay empty rather than showing the gate's
+derived `0.00` — a delivery note is not a zero-euro invoice.
+
+Exit codes: `0` at least one verified and no read errors, `1` a file could not be read (or the folder was empty),
+`2` nothing verified. The gate and the "if it does not add up it is unverified" rule are untouched.

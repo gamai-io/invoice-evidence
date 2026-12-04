@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.1 — 2026-12-04
+
+- **Batch mode** (`tools/batch_extract.py`): a folder of PDFs (or explicit paths) through
+  `ocr_adapter.extract_any()` and the unchanged gate, written as `out.csv` (one row per line item, empty money cells
+  when the document printed no totals), `out.jsonl` and `summary.json` with per-file SHA-256. Exit codes 0/1/2.
+- First caller of the offline PDF reader: `/api/invoice` still goes to the vision model, but the 35-of-60 real-PDF
+  path (`pdf-columns` → `pdf-text` → `ocr`) is now reachable from a command instead of only from tests.
+- 44 tests (10 new in `tests/test_batch_extract.py`).
+
 ## 0.6.0 — 2026-11-30
 
 - **Offline intake** (`ocr_adapter.py`): Tesseract plus a narrow parser, so a scan can be verified with no API key

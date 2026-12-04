@@ -1,0 +1,171 @@
+"""Batch mode: a folder in, a CSV the bookkeeper can use plus a summary an auditor can re-check.
+
+The PDFs are built here, in tmp, with reportlab: a line-item invoice (read through the document's own text layer),
+the same invoice with a wrong total, and an unreadable file. Nothing large is copied and no network model is used -
+`extract_any` and the gate decide, exactly as in the product.
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import importlib.util
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+
+import batch_extract
+
+HAVE_REPORTLAB = importlib.util.find_spec("reportlab") is not None
+
+
+def make_invoice(path: pathlib.Path, total: str = "8.959,16") -> pathlib.Path:
+    """The layout that reaches the text-layer parser: labels and their amounts sit two rows apart, so the column
+    reader finds no totals and `extract_any` falls through to `parse`, which does read the item line."""
+    from reportlab.pdfgen import canvas
+    c = canvas.Canvas(str(path), pagesize=(595, 842))
+    c.drawString(60, 800, "MOCK DOBAVLJAC DOO FAKTURA / RACUN")
+    c.drawString(60, 780, "Broj: MOCK-77")
+    c.drawString(60, 760, "Datum: 12.11.2026")
+    c.drawString(60, 740, "Valuta: BAM")
+    c.drawString(60, 700, "C-5520 Compressor 5 1.531,48 7.657,40")
+    rows = (("Neto:", "7.657,40"), ("PDV 17%:", "1.301,76"), ("UKUPNO:", total))
+    for index, (label, amount) in enumerate(rows):
+        top = 640 - index * 60
+        c.drawString(60, top, label)
+        c.drawString(60, top - 20, "..... opis .....")
+        c.drawRightString(520, top - 40, amount)
+    c.showPage()
+    c.save()
+    return path
+
+
+def read_csv(out_dir: pathlib.Path) -> list[dict]:
+    with (out_dir / "out.csv").open(encoding="utf-8") as handle:
+        return list(csv.DictReader(handle))
+
+
+class BatchOutput(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self.tmp.name)
+        self.files = self.root / "in"
+        self.files.mkdir()
+        self.out = self.root / "out"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def run_on(self, *paths: pathlib.Path) -> dict:
+        return batch_extract.run([str(p) for p in paths], out_dir=self.out)
+
+    @unittest.skipUnless(HAVE_REPORTLAB, "reportlab is a test-only dependency")
+    def test_csv_has_a_row_per_line_item(self) -> None:
+        make_invoice(self.files / "invoice.pdf")
+        self.run_on(self.files)
+        rows = read_csv(self.out)
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row["line_desc"], "C-5520 Compressor")
+        self.assertAlmostEqual(float(row["qty"]), 5.0)
+        self.assertAlmostEqual(float(row["unit_price"]), 1531.48)
+        self.assertAlmostEqual(float(row["line_total"]), 7657.4)
+        self.assertEqual(row["verdict"], "verified")
+        self.assertEqual(row["problems"], "")
+
+    def test_csv_header_is_the_documented_one(self) -> None:
+        self.run_on(self.files)                   # an empty folder still writes the header
+        with (self.out / "out.csv").open(encoding="utf-8") as handle:
+            header = next(csv.reader(handle))
+        self.assertEqual(header, batch_extract.COLUMNS)
+        for name in ("line_desc", "qty", "unit_price", "line_total", "verdict", "problems"):
+            self.assertIn(name, header)
+
+    @unittest.skipUnless(HAVE_REPORTLAB, "reportlab is a test-only dependency")
+    def test_unverified_invoice_carries_problems(self) -> None:
+        make_invoice(self.files / "wrong.pdf", total="9.959,16")
+        summary = self.run_on(self.files)
+        self.assertEqual(summary["unverified"], 1)
+        row = read_csv(self.out)[0]
+        self.assertEqual(row["verdict"], "unverified")
+        self.assertIn("total", row["problems"])
+
+    @unittest.skipUnless(HAVE_REPORTLAB, "reportlab is a test-only dependency")
+    def test_a_document_without_items_is_one_header_row(self) -> None:
+        make_invoice(self.files / "invoice.pdf")
+        fields = {"supplier": "MOCK DOBAVLJAC DOO", "invoice_no": "M-1", "date": "2026-11-12",
+                  "currency": "BAM", "items": [], "net_total": 840.0, "vat": 142.8, "total": 982.8}
+        with mock.patch.object(batch_extract.ocr_adapter, "extract_any",
+                               return_value=(fields, "", "pdf-columns")):
+            summary = self.run_on(self.files)
+        rows = read_csv(self.out)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["line_desc"], "")
+        self.assertEqual(rows[0]["invoice_no"], "M-1")
+        self.assertAlmostEqual(float(rows[0]["total"]), 982.8)
+        self.assertEqual(rows[0]["verdict"], "verified")
+        self.assertEqual(summary["verified"], 1)
+
+    @unittest.skipUnless(HAVE_REPORTLAB, "reportlab is a test-only dependency")
+    def test_summary_sha256_matches_hashlib(self) -> None:
+        first = make_invoice(self.files / "invoice.pdf")
+        second = make_invoice(self.files / "wrong.pdf", total="9.959,16")
+        summary = self.run_on(self.files)
+        for path in (first, second):
+            self.assertEqual(summary["sha256"][path.name],
+                             hashlib.sha256(path.read_bytes()).hexdigest())
+
+    @unittest.skipUnless(HAVE_REPORTLAB, "reportlab is a test-only dependency")
+    def test_jsonl_has_one_object_per_file(self) -> None:
+        make_invoice(self.files / "invoice.pdf")
+        make_invoice(self.files / "wrong.pdf", total="9.959,16")
+        self.run_on(self.files)
+        lines = (self.out / "out.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 2)
+        entries = [json.loads(line) for line in lines]
+        self.assertEqual({e["file"] for e in entries}, {"invoice.pdf", "wrong.pdf"})
+        self.assertEqual({e["verdict"] for e in entries}, {"verified", "unverified"})
+
+    @unittest.skipUnless(HAVE_REPORTLAB, "reportlab is a test-only dependency")
+    def test_exit_zero_when_at_least_one_verifies(self) -> None:
+        make_invoice(self.files / "invoice.pdf")
+        summary = self.run_on(self.files)
+        self.assertEqual(batch_extract.exit_code(summary), 0)
+
+    @unittest.skipUnless(HAVE_REPORTLAB, "reportlab is a test-only dependency")
+    def test_exit_two_when_nothing_verifies(self) -> None:
+        make_invoice(self.files / "wrong.pdf", total="9.959,16")
+        summary = self.run_on(self.files)
+        self.assertEqual(summary["verified"], 0)
+        self.assertEqual(summary["errors"], 0)
+        self.assertEqual(batch_extract.exit_code(summary), 2)
+
+    def test_exit_one_when_a_file_cannot_be_read(self) -> None:
+        (self.files / "broken.pdf").write_bytes(b"%PDF-1.4\nthis is not a pdf body\n")
+        summary = self.run_on(self.files)
+        self.assertEqual(summary["errors"], 1)
+        self.assertEqual(batch_extract.exit_code(summary), 1)
+        row = read_csv(self.out)[0]
+        self.assertEqual(row["verdict"], "error")
+        self.assertTrue(row["problems"])
+
+    def test_empty_folder_is_clean_output_and_exits_one(self) -> None:
+        summary = self.run_on(self.files)
+        self.assertEqual(summary["files"], 0)
+        self.assertEqual(batch_extract.exit_code(summary), 1)
+        with (self.out / "out.csv").open(encoding="utf-8") as handle:
+            self.assertEqual(next(csv.reader(handle)), batch_extract.COLUMNS)
+        self.assertEqual(read_csv(self.out), [])
+        self.assertEqual((self.out / "out.jsonl").read_text(encoding="utf-8"), "")
+        saved = json.loads((self.out / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["files"], 0)
+        self.assertEqual(saved["sha256"], {})
+
+
+if __name__ == "__main__":
+    unittest.main()

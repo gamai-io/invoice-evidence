@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:                    # works from `python3 tools/batch_extract.py` and from tests
     sys.path.insert(0, str(ROOT))
 
+import checks
 import invoice_extract
 import ocr_adapter
 import pdf_items
@@ -35,7 +36,7 @@ import supplier_rules
 # One row per line item. `vat_rate` is 0.17 because the gate is the BiH 17% rule; it is a column so the bookkeeper
 # sees the rate that was applied instead of having to trust a caption.
 COLUMNS = [
-    "file", "supplier", "invoice_no", "date", "currency",
+    "file", "supplier", "invoice_no", "duplicate_of", "date", "currency",
     "line_desc", "qty", "unit_price", "line_total",
     "net", "vat_rate", "vat", "total", "verdict", "problems",
 ]
@@ -97,6 +98,10 @@ def process_file(path: Path, rules: dict | None = None, lang: str = "bos") -> di
     # no totals block" (a delivery note) apart from "the totals do not add up" (a broken invoice).
     before = dict(fields or {})
     data: dict = dict(fields or {})
+    # The gate checks a printed IBAN against mod-97 and looks in raw_text when the model did not return an `iban`
+    # field. Without this line the batch path silently skipped that check.
+    if _text:
+        data["raw_text"] = _text
     data, problems = invoice_extract.gate(data)
     verdict, rule_problems = supplier_rules.verdict(data, problems, rules)
     # PDF_ITEMS_V1 (2026-12-04): `extract_any` fills totals but no rows, so the CSV had four empty item cells for
@@ -140,6 +145,7 @@ def csv_rows(entry: dict) -> list[dict]:
     """One row per line item; one header-only row when the document carries no items or could not be read."""
     base = {key: "" for key in COLUMNS}
     base["file"] = entry["file"]
+    base["duplicate_of"] = entry.get("duplicate_of", "")
     if entry["verdict"] == "error":
         base["verdict"] = "error"
         base["problems"] = "; ".join(entry.get("problems") or [])
@@ -189,6 +195,14 @@ def run(targets: Iterable[str | Path], out_dir: str | Path = "out", rules: dict 
     started = time.time()
     files = collect(targets)
     entries = [process_file(path, rules=rules, lang=lang) for path in files]
+    # DUPLICATES_V1: the same document twice in a folder is the bookkeeper's most common problem. The group key is
+    # (supplier, invoice_no) and falls back to the file hash; the first occurrence stays clean, the rest are marked.
+    for _key, _indices in checks.find_duplicates(entries).items():
+        _first = _indices[0]
+        for _index in _indices[1:]:
+            entries[_index]["duplicate_of"] = entries[_first].get("file", "")
+            if "duplicate" not in entries[_index]["problems"]:
+                entries[_index]["problems"].append("duplicate")
     elapsed = round(time.time() - started, 2)
     target = Path(out_dir)
     target.mkdir(parents=True, exist_ok=True)

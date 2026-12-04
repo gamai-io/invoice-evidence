@@ -9,10 +9,7 @@ column parser. Same gate, same identity, one code path for scanned and born-digi
 """
 from __future__ import annotations
 
-import csv
-import io
 import pathlib
-import subprocess
 import sys
 from typing import Any
 
@@ -20,39 +17,39 @@ import ocr_adapter
 import pdf_columns
 
 
-def word_boxes(image_path: str | pathlib.Path, lang: str = "bos") -> list[dict[str, Any]]:
-    """Tesseract TSV -> the word list `parse_words` expects (same keys as pdftotext -bbox-layout)."""
-    done = subprocess.run(["tesseract", str(image_path), "stdout", "-l", lang, "--psm", "6", "tsv"],
-                          capture_output=True, text=True, timeout=180)
-    if done.returncode != 0 or not done.stdout:
+def word_boxes(image_path: str | pathlib.Path, lang: str = "bos",
+               langs: tuple[str, ...] | None = None, dpi: int | None = None) -> list[dict[str, Any]]:
+    """Tesseract TSV -> the word list `parse_words` expects (same keys as pdftotext -bbox-layout).
+
+    The TSV parsing lives in `pdf_scan.tsv_words` now: one reader for scans, so the single-page path here and the
+    whole-document path there cannot drift apart. The language ladder is the same too (bos -> hrv -> eng).
+
+    `dpi` is the resolution the image was rendered at: when it is known, boxes are converted to PDF points so the
+    column parser's 3-point row tolerance means the same thing it means on a text layer.
+    """
+    import pdf_scan
+
+    ladder = tuple(langs or ((lang,) + tuple(x for x in pdf_scan.DEFAULT_LANGS if x != lang)))
+    try:
+        read = pdf_scan.ocr_image(image_path, langs=ladder)
+    except pdf_scan.ScanUnavailable:
         return []
-    words: list[dict[str, Any]] = []
-    for row in csv.DictReader(io.StringIO(done.stdout), delimiter="\t"):
-        text = (row.get("text") or "").strip()
-        if not text:
-            continue
-        try:
-            left, top = float(row.get("left") or 0), float(row.get("top") or 0)
-            width, height = float(row.get("width") or 0), float(row.get("height") or 0)
-        except ValueError:
-            continue
-        if width <= 0 or height <= 0:
-            continue
-        words.append({"text": text, "x0": left, "x1": left + width,
-                      "y0": top, "y1": top + height})
-    return words
+    words = read.get("words") or []
+    return pdf_scan.to_points(words, dpi) if dpi else words
 
 
 def read_scanned(path: str | pathlib.Path, lang: str = "bos") -> tuple[dict, str]:
     """Fields and reason for an image-only PDF (or an image file)."""
     source = pathlib.Path(path)
+    dpi = None
     if source.suffix.lower() == ".pdf":
-        image, why = ocr_adapter.rasterise(source)
+        image, why = ocr_adapter.rasterise(source)      # rasterise renders at 200 dpi
         if image is None:
             return {}, "raster-failed: %s" % why
+        dpi = 200
     else:
         image = source
-    words = word_boxes(image, lang=lang)
+    words = word_boxes(image, lang=lang, dpi=dpi)
     if not words:
         return {}, "ocr-empty"
     return pdf_columns.parse_words(words)

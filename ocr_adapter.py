@@ -136,8 +136,40 @@ def pdf_text(path: str | Path) -> str:
     return done.stdout if done.returncode == 0 else ""
 
 
+def _has_totals(fields: dict) -> bool:
+    return fields.get("total") is not None and (fields.get("net_total") is not None
+                                                or fields.get("vat") is not None)
+
+
+def _scan_fallback(path: Path, lang: str = "bos") -> tuple[tuple[dict, str, str] | None, str]:
+    """The whole-document scanned path, or (None, why it was not used).
+
+    Only for documents without a text layer: a born-digital page that merely lacks a totals block is a delivery
+    note, and OCR cannot put a totals block on it — running Tesseract there costs seconds and changes nothing.
+    """
+    try:
+        import pdf_scan
+    except Exception as exc:                                   # noqa: BLE001 - a missing module is a named reason
+        return None, "pdf_scan unavailable: %s" % exc
+    try:
+        if pdf_scan.has_text_layer(path):
+            return None, "has-text-layer"
+        fields, text, source, _detail = pdf_scan.extract(path, str(lang))
+        if not fields and not (text or "").strip():
+            # nothing rendered and nothing read: that is "could not read the file", not "read, no totals"
+            pages = [p.get("error") for p in (_detail.get("per_page") or [])]
+            return None, "scan read nothing (%s)" % (", ".join(x for x in pages if x) or "no page")
+        return (fields, text, source), ""
+    except Exception as exc:                                   # noqa: BLE001 - ScanUnavailable and anything lower
+        return None, "%s: %s" % (type(exc).__name__, exc)
+
+
 def extract_any(path: str | Path, lang: str = "bos") -> tuple[dict, str, str]:
-    """Columns first (exact), plain text second, OCR last. Returns (fields, text used, source)."""
+    """Columns first (exact), plain text second, first-page OCR third, whole-document scan OCR last.
+
+    Returns (fields, text used, source). The scan path is last and additive: the three existing routes keep their
+    order and their behaviour, and a document that already produced totals never reaches it.
+    """
     source_path = Path(path)
     if source_path.suffix.lower() == ".pdf":
         try:
@@ -155,11 +187,28 @@ def extract_any(path: str | Path, lang: str = "bos") -> tuple[dict, str, str]:
             return parsed, text, "pdf-text"
     if source_path.suffix.lower() == ".pdf":
         # rasterise the first page, then OCR: Tesseract cannot read a PDF directly
-        image, why = rasterise(source_path)
-        if image is None:
-            raise OcrUnavailable(why)
-        parsed, text = extract(image, lang=lang)
-        return parsed, text, "ocr"
+        first: tuple[dict, str] | None = None
+        why = ""
+        try:
+            image, why = rasterise(source_path)
+            if image is not None and image.exists():
+                parsed, text = extract(image, lang=lang)
+                first = (parsed, text)
+        except OcrUnavailable as exc:                          # keep the reason and try the last route
+            why = str(exc)
+        if first is not None and _has_totals(first[0]):
+            return first[0], first[1], "ocr"
+        # PDF_SCAN_V1 (2026-12-04): the single first page at 200 dpi was the whole scan story, so a four-page
+        # scanned invoice whose totals block sat on page 2 was reported as unreadable, and a page Tesseract could
+        # not read in `bos` was never retried in `hrv`/`eng`. The whole document now goes through `pdf_scan`.
+        scanned, scan_why = _scan_fallback(source_path, lang)
+        if scanned is not None:
+            # the whole document was read with the same engine: it supersedes the first page, even when the page
+            # happened to yield one more identity field from a different render
+            return scanned
+        if first is not None:
+            return first[0], first[1], "ocr"
+        raise OcrUnavailable(why or scan_why or "no rasteriser available")
     parsed, text = extract(source_path, lang=lang)
     return parsed, text, "ocr"
 

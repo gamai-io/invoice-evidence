@@ -10,18 +10,33 @@ from typing import Any
 
 import meta_adapter
 import evidence
+import checks
 
 VAT = Decimal("0.17")
 Q = Decimal("0.01")
 
 SCHEMA_PROMPT = """Extract this supplier invoice into JSON only:
-{"supplier": str, "invoice_no": str, "date": "YYYY-MM-DD", "currency": "BAM|EUR|USD",
+{"supplier": str, "invoice_no": str, "date": "YYYY-MM-DD", "currency": "BAM|EUR|USD", "iban": str,
  "items": [{"code": str, "name": str, "qty": number, "unit_price": number, "line_total": number}],
  "net_total": number, "vat": number, "total": number}
-Rules: never invent values; if a field is unreadable use null. Numbers as decimals with a dot."""
+Rules: never invent values; if a field is unreadable use null. Numbers as decimals with a dot. The IBAN is the
+account number printed on the invoice, as printed (spaces allowed); null when the document prints none."""
 
 
 NAME_THRESHOLD = 0.90
+
+# IBAN_CHECK_V1 (2026-12-04): the gate looks for the IBAN in the first of these fields that carries text. `iban`
+# is the extracted field itself; the rest are the document's text layer / OCR output, which the batch and OCR
+# paths may pass through. No IBAN printed -> None, never a problem.
+IBAN_TEXT_KEYS = ("iban", "raw_text", "text", "ocr_text", "source_text")
+
+
+def _iban_text(data: dict[str, Any]) -> str:
+    for key in IBAN_TEXT_KEYS:
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            return value
+    return ""
 
 
 def suppliers_path() -> Path:
@@ -166,6 +181,14 @@ def gate(data: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     data["supplier_check"] = name_state
     if name_state["status"] == "unknown":
         problems.append(f"supplier: {name_state['reason']}")
+
+    # IBAN_CHECK_V1: a printed IBAN that fails mod-97 is a hard problem (the document is transcribing an account
+    # number wrong, or not printing a real one). A printed IBAN that passes leaves the verdict untouched; no IBAN
+    # at all is "not checked", not "failed".
+    iban_state, iban_detail = checks.iban_ok(_iban_text(data))
+    data["iban_ok"] = iban_state
+    if iban_state is False:
+        problems.append(iban_detail)
 
     if totals_only:
         data["coverage"] = "totals-only"

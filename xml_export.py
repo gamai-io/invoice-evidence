@@ -160,6 +160,9 @@ def invoice_element(entry: Mapping[str, Any]) -> ET.Element:
     }
     if verdict != "verified":
         attrs["verified"] = "false"
+    kind = _text(data.get("doc_type"))
+    if kind:
+        attrs["doc_type"] = kind
     invoice = ET.Element("invoice", attrs)
     _add_text(invoice, "supplier", _pick(entry, data, "supplier"))
     _add_text(invoice, "invoice_no", _pick(entry, data, "invoice_no"))

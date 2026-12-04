@@ -17,6 +17,7 @@ from typing import Any
 import meta_adapter
 import evidence
 import checks
+import doctype
 
 VAT = Decimal("0.17")
 Q = Decimal("0.01")
@@ -295,6 +296,10 @@ def gate(data: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     """The arithmetic gate. One implementation, used by both intake paths."""
     problems: list[str] = []
     items = data.get("items") or []
+    # DOCTYPE_V1 runs before the gate fills missing totals with zeros, otherwise "no totals block" is
+    # indistinguishable from a document that printed 0.00.
+    _kind = doctype.classify(data)
+    _had_totals = doctype.has_totals(data)
 
     # PRINTED_RATE_V1 (2026-12-04): resolve the document's own rate before anything is derived from it. 17% is
     # the fallback for a document that prints no rate, not a rule imposed on a document that prints another one.
@@ -418,6 +423,13 @@ def gate(data: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     data["iban_ok"] = iban_state
     if iban_state is False:
         problems.append(iban_detail)
+
+    # DOCTYPE_V1: name what arrived. A delivery note is not a broken invoice, and saying so is the difference
+    # between a bookkeeper trusting the refusal list and ignoring it.
+    data["doc_type"] = _kind["type"]
+    data["doc_type_confidence"] = _kind["confidence"]
+    if _kind["type"] in ("delivery_note", "offer", "statement", "receipt") and not _had_totals:
+        problems.append("not an invoice (%s): no totals block expected" % _kind["type"])
 
     if totals_only:
         data["coverage"] = "totals-only"

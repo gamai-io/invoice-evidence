@@ -36,7 +36,7 @@ import supplier_rules
 # One row per line item. `vat_rate` is 0.17 because the gate is the BiH 17% rule; it is a column so the bookkeeper
 # sees the rate that was applied instead of having to trust a caption.
 COLUMNS = [
-    "file", "supplier", "invoice_no", "duplicate_of", "date", "currency", "iban", "iban_ok",
+    "file", "doc_type", "supplier", "invoice_no", "duplicate_of", "date", "currency", "iban", "iban_ok",
     "line_desc", "qty", "unit_price", "line_total",
     "net", "vat_rate", "vat_rate_source", "vat", "total", "verdict", "problems",
 ]
@@ -140,6 +140,7 @@ def process_file(path: Path, rules: dict | None = None, lang: str = "bos") -> di
 
 def _header(data: dict) -> dict:
     return {
+        "doc_type": data.get("doc_type") or "",
         "supplier": data.get("supplier") or "",
         "invoice_no": data.get("invoice_no") or "",
         "date": data.get("date") or "",

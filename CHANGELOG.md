@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.2 — 2026-12-04
+
+- **Scanned totals block** (`totals_ocr.py`, new): finds the totals *labels* on a scan, re-reads the strip of
+  paper under them (400 dpi, PSM 6/4/11, Otsu fallback), and maps each amount to the column it sits under. A
+  value is accepted only in a shape a number is printed in (`1.665,30`), never reconstructed, and is returned with
+  `confidence: none` unless net and total were both printed and the three numbers add up.
+- `pdf_scan.extract` calls it when the page-wide read found no total, and fills the fields only on `confidence:
+  high`. `_run_tesseract` now passes `--dpi`, which is what makes PSM 4/6 read a tight crop of a table instead of
+  returning no words.
+- `ocr_adapter.parse` reads the supplier from the letterhead when the page has no "FAKTURA" line: a German export
+  invoice printed "Comprag GmbH" and the supplier rule refused it with no supplier at all.
+- On the 16 scan-only PDFs: 8 of 16 verified (the eight German 0 % export invoices, exact totals), 0 false
+  verifications; 39 tests in `tests/test_totals_ocr.py`.
+
 ## 0.6.1 — 2026-12-04
 
 - **Batch mode** (`tools/batch_extract.py`): a folder of PDFs (or explicit paths) through

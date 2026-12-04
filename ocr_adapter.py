@@ -90,6 +90,32 @@ def _total(text: str, label: str) -> float | None:
     return bhs(match.group(1)) if match else None
 
 
+# LETTERHEAD_SUPPLIER_V1 (2026-12-04): the supplier was only ever read from a line containing the word "FAKTURA",
+# so a German or English export invoice ("Invoice No. / Rechnung Nr.") came back with no supplier at all and the
+# supplier rule refused it even when every amount was read and added up. A company's legal form in its letterhead
+# is what names it: "Comprag GmbH", "Gama Trade d.o.o.". Only the top of the page is searched (the letterhead sits
+# above the customer block and the item table), and a line that names the document itself is skipped.
+COMPANY_FORM = re.compile(
+    r"\b(gmbh|mbh|ag|kg|ohg|e\.?\s?k\.?|gbr|ltd\.?|limited|llc|inc\.?|corp\.?|s\.?a\.?|b\.?v\.?|n\.?v\.?|"
+    r"s\.?r\.?l\.?|sp\.?\s?z\s?o\.?o\.?|d\.?o\.?o\.?|d\.?d\.?|j\.?d\.?o\.?o\.?)\b", re.IGNORECASE)
+NOT_THE_SUPPLIER = re.compile(
+    r"faktura|invoice|rechnung|ra\u010dun|ponuda|otpremnica|predra\u010dun|iban|tel\.|fax|e-?mail|www\.|"
+    r"seite|page|kunde|customer|lieferadresse|delivery", re.IGNORECASE)
+LETTERHEAD_LINES = 20
+
+
+def letterhead_supplier(text: str, lines: int = LETTERHEAD_LINES) -> str | None:
+    """The company named in the letterhead, or None. Reads a printed name; never composes one."""
+    for line in [row.strip() for row in (text or "").splitlines() if row.strip()][:lines]:
+        if len(line) > 60 or line[:1].isdigit() or line.startswith(("-", "*", "|")):
+            continue
+        if NOT_THE_SUPPLIER.search(line):
+            continue
+        if COMPANY_FORM.search(line):
+            return line
+    return None
+
+
 def parse(text: str) -> dict:
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     supplier = None
@@ -97,6 +123,8 @@ def parse(text: str) -> dict:
         if "FAKTURA" in line:
             supplier = line.split("FAKTURA")[0].strip() or None
             break
+    if supplier is None:
+        supplier = letterhead_supplier(text)
     items = []
     for line in lines:
         match = ITEM_RE.match(line)

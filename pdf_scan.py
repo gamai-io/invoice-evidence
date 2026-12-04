@@ -117,9 +117,18 @@ def tsv_words(stdout: str) -> tuple[str, list[dict]]:
     return text, words
 
 
-def _run_tesseract(image: str | Path, lang: str, psm: int = PSM, timeout: float = 180) -> tuple[str, list[dict]]:
-    done = subprocess.run(["tesseract", str(image), "stdout", "-l", lang, "--psm", str(psm), "tsv"],
-                          capture_output=True, text=True, timeout=timeout)
+def _run_tesseract(image: str | Path, lang: str, psm: int = PSM, timeout: float = 180,
+                   dpi: int | None = None) -> tuple[str, list[dict]]:
+    """One Tesseract pass. `dpi` is the resolution the image was rendered at.
+
+    TESSERACT_DPI_V1 (2026-12-04): without it, Tesseract estimates the resolution from the page ("Estimating
+    resolution as 452") and on a tight crop of a table that estimate made PSM 4/6 return no words at all, while
+    the same crop with `--dpi 400` read every cell. The renderer always knows the dpi; say so.
+    """
+    cmd = ["tesseract", str(image), "stdout", "-l", lang, "--psm", str(psm)]
+    if dpi:
+        cmd += ["--dpi", str(int(dpi))]
+    done = subprocess.run(cmd + ["tsv"], capture_output=True, text=True, timeout=timeout)
     if done.returncode != 0:
         raise ScanUnavailable("tesseract failed (%s): %s" % (lang, (done.stderr or "").strip()[:160]))
     return tsv_words(done.stdout or "")
@@ -322,6 +331,30 @@ def _pick(candidates: list[tuple[str, dict]]) -> tuple[dict, str]:
     return best, source
 
 
+def _totals_hint(detail: dict) -> dict:
+    """The words `pdf_scan` already read, grouped per page, in the shape `totals_ocr.read_totals` wants."""
+    pages: dict[int, list[dict]] = {}
+    for word in detail.get("words") or []:
+        pages.setdefault(int(word.get("page") or 1), []).append(
+            {k: word[k] for k in ("text", "x0", "x1", "y0", "y1")})
+    return {"pages": pages}
+
+
+def _totals_read(path: str | Path, detail: dict) -> dict | None:
+    """Ask `totals_ocr` for the totals block, or None when it has nothing it trusts.
+
+    Only called when the page-wide read found no total. The hint is the page-wide words, so this costs one render
+    plus a handful of strip reads instead of a second full OCR.
+    """
+    try:
+        import totals_ocr
+
+        return totals_ocr.read_totals(path, hint=_totals_hint(detail))
+    except Exception as exc:                                    # noqa: BLE001 - a named reason, never a crash
+        detail["totals_ocr_error"] = "%s: %s" % (type(exc).__name__, str(exc)[:120])
+        return None
+
+
 def extract(path: str | Path, lang: str = "bos", **kwargs) -> tuple[dict, str, str, dict]:
     """Fields for a scanned PDF: (fields, text, source, detail). Totals stay None when the page does not show them."""
     import pdf_columns
@@ -349,12 +382,32 @@ def extract(path: str | Path, lang: str = "bos", **kwargs) -> tuple[dict, str, s
         return {}, detail["text"], "ocr-scan", detail
 
     if fields.get("total") is None:
+        # TOTALS_OCR_V1 (2026-12-04): the column parser reads the page but not a bordered totals table: its value
+        # row arrives as `| 1665350€ | 06% {| 000e€——{_OEUR_{_— 1,66530€ —`, so eight German export invoices were
+        # reported "read, no totals". Re-read just that row, under the labels that were already read, and use it
+        # only when net and total were both printed there and the three numbers add up. Everything else stays
+        # `unverified`, which is the honest verdict for a page whose totals block did not survive OCR.
+        read = _totals_read(path, detail)
+        if read is not None:
+            detail["totals_ocr"] = {k: read.get(k) for k in ("net", "vat", "total", "rate", "currency",
+                                                             "source", "confidence")}
+            if read.get("confidence") == "high":
+                fields["net_total"] = read["net"]
+                fields["total"] = read["total"]
+                if read.get("vat") is not None:
+                    fields["vat"] = read["vat"]
+                if read.get("rate") is not None:
+                    fields["vat_rate"] = read["rate"]
+                if read.get("currency") and not fields.get("currency"):
+                    fields["currency"] = read["currency"]
+                detail["via"] = "totals-ocr"
+    if fields.get("total") is None:
         # Readable page, no totals block: keep what the page did show (supplier, number, date) and let the gate
         # say `unverified`. Filling net/vat/total here would be inventing the numbers the pilot must count.
         detail["reason"] = "no-totals"
     else:
         detail["reason"] = ""
-    detail["via"] = via
+    detail["via"] = detail.get("via") or via
     detail["totals_found"] = fields.get("total") is not None
     return fields, detail["text"], "ocr-scan", detail
 

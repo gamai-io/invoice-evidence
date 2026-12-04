@@ -78,6 +78,7 @@ class SyntheticPdf(unittest.TestCase):
             self.assertAlmostEqual(fields["total"], 982.80, places=2)
 
 
+@unittest.skipUnless(HAVE_REPORTLAB, "reportlab is a test-only dependency")
 class LabelsAndControls(unittest.TestCase):
     """Three layout facts from the real corpus, plus the control that must stay refused."""
 

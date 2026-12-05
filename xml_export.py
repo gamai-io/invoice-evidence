@@ -163,6 +163,9 @@ def invoice_element(entry: Mapping[str, Any]) -> ET.Element:
     kind = _text(data.get("doc_type"))
     if kind:
         attrs["doc_type"] = kind
+    # BOOKABLE_V1: verified says the arithmetic holds; bookable says it may be posted.
+    bookable = (verdict == "verified" and kind == "invoice" and not _text(entry.get("duplicate_of")))
+    attrs["bookable"] = "yes" if bookable else "no"
     invoice = ET.Element("invoice", attrs)
     _add_text(invoice, "supplier", _pick(entry, data, "supplier"))
     _add_text(invoice, "invoice_no", _pick(entry, data, "invoice_no"))

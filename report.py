@@ -375,8 +375,14 @@ def _prepare(entries: Iterable[Mapping[str, Any]], month: str, meta: Mapping[str
             "qr_url": "",
         })
 
-        if verdict != "error" and not no_totals and "duplicate" not in tags:
-            # A duplicate is the same document twice: counting its amount again would inflate the month's ledger.
+        # BOOKABLE_V1: the month's sums are what may be posted. A proforma, a delivery note, a duplicate
+        # or an unverified row stays visible in the table but not in the total.
+        kind = str(_field(entry, "doc_type") or "")
+        # A record written before doc_type existed carries ""; it is treated as an invoice so old months keep
+        # their totals, while a named non-invoice is always kept out.
+        bookable = (verdict == "verified" and kind not in ("offer", "delivery_note", "statement", "receipt")
+                    and "duplicate" not in tags and not no_totals)
+        if bookable:
             bucket = totals[currency]
             bucket["count"] += 1
             bucket["net"] += net or ZERO
@@ -411,8 +417,9 @@ def _prepare(entries: Iterable[Mapping[str, Any]], month: str, meta: Mapping[str
         "problems": dict(problems),
         "evidence": state,
         "currency_note": str((meta or {}).get("currency_note")
-                             or "PDV je obračunat po stopi od 17% (BiH) tamo gdje je dokument iskazuje. "
-                                "Duplikati nisu uključeni u sume."),
+                             or "PDV je obračunat po stopi koju dokument iskazuje (17% je samo default). "
+                                "Sume uključuju isključivo provjerene fakture: ponude, otpremnice, duplikati "
+                                "i neprovjereni redovi ostaju u tabeli, ali ne u zbiru."),
         "qr": dict(policy, base=base),
     }
 

@@ -213,3 +213,20 @@ class RecordDetails(unittest.TestCase):
         self.assertEqual(payload["doc_type"], "delivery_note")
         self.assertEqual(payload["iban"], "BA393383004890301385")
         self.assertTrue(payload["iban_ok"])
+
+
+class UnverifiedZeros(unittest.TestCase):
+    """0.00 next to UNVERIFIED reads as a real amount; it is not."""
+
+    def test_zero_totals_are_not_printed_as_numbers(self):
+        import os, tempfile
+        os.environ["EVIDENCE_DB"] = tempfile.mktemp(suffix=".sqlite3")
+        import importlib, evidence
+        importlib.reload(evidence)
+        from fastapi.testclient import TestClient
+        import app
+        rec = evidence.add("invoice", b"x", {"extracted": {"supplier": "X", "net_total": 0.0,
+                                                          "vat": 0.0, "total": 0.0}}, "unverified")
+        page = TestClient(app.app).get("/verify", params={"id": rec["token"]}).text
+        self.assertIn("nije pročitano", page)
+        self.assertNotIn("0.00", page)

@@ -132,12 +132,12 @@ def _tokenize(line: str) -> list[tuple[str, int, int]]:
     return out
 
 
-def _tail_split(tokens: list[tuple[str, int, int]]) -> tuple[list[str], list[str], int]:
-    """(leading text, trailing numeric block). The tail is the longest suffix of numbers/currency words.
+def _tail_index(tokens: list[tuple[str, int, int]]) -> int:
+    """Index where the trailing run of numbers and currency words begins.
 
-    A numeric token glued by a single space to a non-unit word is part of the description ("Compressor 5"), not
-    the quantity column; it is dropped from the front of the tail while another number follows, so the column that
-    starts after the wide gap is the one that count.
+    This is the raw suffix: it says nothing about whether the first number is a column or a description word,
+    which is what `_tail_split` decides. The two-line reader needs the suffix alone, to keep a row's printed text
+    and put the rest of its cells after it.
     """
     cut = len(tokens)
     while cut > 0:
@@ -146,14 +146,40 @@ def _tail_split(tokens: list[tuple[str, int, int]]) -> tuple[list[str], list[str
             cut -= 1
         else:
             break
-    while cut < len(tokens) - 2:
+    return cut
+
+
+def _tail_split(tokens: list[tuple[str, int, int]]) -> tuple[list[str], list[str], int]:
+    """(leading text, trailing numeric block). The tail is the longest suffix of numbers/currency words.
+
+    A numeric token glued by a single space to a non-unit word is part of the description ("Compressor 5"), not
+    the quantity column; it is dropped from the front of the tail while another number follows, so the column that
+    starts after the wide gap is the one that count.
+
+    ROW_START_V1 (2026-12-05): on a scan, a row whose description wrapped prints as `1  1.542,45 €  1.542,45 €` —
+    the quantity starts the line, so there is no word before it and the trim above ate it as "a description
+    number". The first number of a line that has no leading text is a column, never a description word.
+    """
+    cut = _tail_index(tokens)
+    while cut and cut < len(tokens) - 2:
         token, gap, _ = tokens[cut]
-        previous = tokens[cut - 1][0].lower().strip(".") if cut else ""
+        previous = tokens[cut - 1][0].lower().strip(".")
         if _number(token) is not None and gap < 2 and previous not in UNIT_WORDS and _number(previous) is None:
             cut += 1                                     # description number, not a column
         else:
             break
     return [word for word, _, _ in tokens[:cut]], [word for word, _, _ in tokens[cut:]], cut
+
+
+def _numeric_line(tokens: list[tuple[str, int, int]]) -> bool:
+    """True when the line carries nothing but numbers and currency words.
+
+    That is the second half of a row whose cells wrapped onto the next printed line (`32,50 €  195,00 €` under a
+    line that ended with the quantity). Anything with a real word in it is text, and text is never glued to the
+    row above by this reader.
+    """
+    return bool(tokens) and all(_number(token) is not None or token.strip().upper() in TAIL_WORDS
+                                for token, _gap, _start in tokens)
 
 
 def _clean_name(leading: list[str]) -> str:
@@ -308,12 +334,36 @@ def _is_continuation(tokens: list[tuple[str, int, int]], desc_x: int) -> bool:
     return not any(word in low for word in HEADER_WORDS) and "strana" not in low and "page" not in low
 
 
+def _join_wrapped(above: list[tuple[str, int, int]],
+                  below: list[tuple[str, int, int]]) -> list[tuple[str, int, int]]:
+    """A row printed on two lines: the text of `above`, then the numbers of both lines as one block.
+
+    Some scanned tables wrap a row: the quantity ends the description line and the price and amount start the
+    next one, or the amount alone moves down. The two halves are not two rows on the page - the arithmetic of the
+    joined numbers is what proves they are one. The bridge gap is wide so the quantity is read as a column and
+    never as the last word of the description.
+    """
+    cut = _tail_index(above)
+    tail = [(word, gap, start) for word, gap, start in above[cut:]]
+    below = [(word, gap, start) for word, gap, start in below]
+    if below:
+        below[0] = (below[0][0], max(3, below[0][1]), below[0][2])
+    return list(above[:cut]) + tail + below
+
+
 def _collect(body: str, policy: str, gross: bool = False) -> list[dict]:
-    """Rows from the layout text, in document order, with wrapped descriptions joined to their own row."""
+    """Rows from the layout text, in document order, with wrapped descriptions joined to their own row.
+
+    WRAPPED_ROW_V1 (2026-12-05): a scan's layout often prints one row on two lines. A line that proves no row on
+    its own but ends in numbers is kept, and the next line is tried joined to it; the same arithmetic
+    (`qty * price == amount`) still decides. Nothing is accepted because two lines were near each other - only
+    because the joined numbers add up.
+    """
     items: list[dict] = []
     previous: list[str] | None = None
     after_item = False
     hinted = False
+    pending: list[tuple[str, int, int]] | None = None
     for line in body.splitlines():
         if DISCOUNT_HINT.search(line):
             hinted = True
@@ -321,20 +371,33 @@ def _collect(body: str, policy: str, gross: bool = False) -> list[dict]:
         if not tokens:
             previous = None
             after_item = False
+            pending = None
             continue
         if items and after_item and _is_continuation(tokens, items[-1]["_desc_x"]):
             extra = " ".join(word for word, _, _ in tokens)
             items[-1]["name"] = f"{items[-1]['name']} {extra}".strip()
             previous = None
+            pending = None
             continue
         item = _item_from_line(tokens, previous, policy, discount_hint=hinted, gross=gross)
         if item is not None:
             items.append(item)
             previous = None
             after_item = True
+            pending = None
             continue
+        if pending is not None and _numeric_line(tokens):
+            item = _item_from_line(_join_wrapped(pending, tokens), None, policy,
+                                   discount_hint=hinted, gross=gross)
+            if item is not None:
+                items.append(item)
+                previous = None
+                after_item = True
+                pending = None
+                continue
         previous = [word for word, _, _ in tokens]
         after_item = False
+        pending = tokens if any(_number(word) is not None for word, _gap, _start in tokens) else None
     return items
 
 

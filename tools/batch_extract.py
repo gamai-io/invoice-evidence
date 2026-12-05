@@ -40,7 +40,7 @@ import supplier_rules
 COLUMNS = [
     "file", "doc_type", "supplier", "invoice_no", "duplicate_of", "date", "currency", "iban", "iban_ok",
     "line_desc", "qty", "unit_price", "line_total",
-    "net", "vat_rate", "vat_rate_source", "vat", "total", "verdict", "problems",
+    "net", "vat_rate", "vat_rate_source", "vat", "total", "verdict", "bookable", "problems",
 ]
 VAT_RATE = 0.17
 MONEY_KEYS = ("net_total", "vat", "total")
@@ -177,6 +177,13 @@ def csv_rows(entry: dict) -> list[dict]:
     base = {key: "" for key in COLUMNS}
     base["file"] = entry["file"]
     base["duplicate_of"] = entry.get("duplicate_of", "")
+    # BOOKABLE_V1: "verified" answers "does the arithmetic hold"; "bookable" answers "may this be posted".
+    # A proforma or a delivery note can reconcile perfectly and must still not enter the books.
+    data_for_type = entry.get("data") or {}
+    bookable = (entry.get("verdict") == "verified"
+                and (data_for_type.get("doc_type") or "") == "invoice"
+                and not entry.get("duplicate_of"))
+    base["bookable"] = "yes" if bookable else "no"
     if entry["verdict"] == "error":
         base["verdict"] = "error"
         base["problems"] = "; ".join(entry.get("problems") or [])
@@ -354,12 +361,25 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--rules", help="supplier rules JSON; omitted means the gate only, like the product default")
     ap.add_argument("--lang", default="bos", help="Tesseract language for the OCR fallback (default: bos)")
     ap.add_argument("--store", action="store_true", help="write an evidence row per file so each row has a /verify token")
+    ap.add_argument("--pdf", action="store_true", help="also write the monthly HTML/PDF report into --out")
     args = ap.parse_args(argv)
 
     rules = None
     if args.rules:
         rules = json.loads(Path(args.rules).read_text(encoding="utf-8"))
     summary = run(args.targets, out_dir=args.out, rules=rules, lang=args.lang, store=args.store)
+    if args.pdf:
+        # the runbook promised this flag; a batch that ends in one PDF is what a bookkeeper opens
+        import report as report_mod
+
+        entries = [json.loads(line) for line in
+                   (Path(args.out) / "out.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+        month = report_mod._suggest_month(entries) or ""
+        page, _model = report_mod.render(entries, month, base="https://gamai.io")
+        html_path = Path(args.out) / ("izvjestaj-%s.html" % (month or "svi"))
+        html_path.write_text(page, encoding="utf-8")
+        pdf_path = report_mod.to_pdf(entries, Path(args.out) / ("izvjestaj-%s.pdf" % (month or "svi")), month=month)
+        print("izvjestaj: %s%s" % (html_path, " + %s" % pdf_path if pdf_path else " (PDF nije dostupan)"))
     code = exit_code(summary)
     print(f"{summary['files']} files: {summary['verified']} verified, {summary['unverified']} unverified, "
           f"{summary['no_totals']} without a totals block, {summary['errors']} errors, "

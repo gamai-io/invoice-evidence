@@ -23,7 +23,12 @@ INVOICE_RE = re.compile(
     # INVOICE_NO_DIGIT_V1 (2026-12-04): the capture has to contain a digit. Without it, "Invoice Date" matched
     # before "Invoice No. / Rechnung Nr.: 079112" and a verified record carried the invoice number "Date".
     r"(?:Broj|Nr\.?|No\.?|Invoice)[\s:=.]*([A-Z0-9][A-Z0-9/.-]*\d[A-Z0-9/.-]*)", re.IGNORECASE)
-DATE_RE = re.compile(r"(?:Datum|Date)\s*[:.]?\s*(\d{2}[./]\d{2}[./]\d{4})", re.IGNORECASE)
+# DATE_LABEL_V1 (2026-12-05): real invoices put a word between the label and the value ("Datum izdavanja: 13.02.2024",
+# "Datum isporuke", "Rechnungsdatum"). The old pattern allowed only spaces, a colon and a dot, so the GAMA invoice
+# (auto010) came back with no date at all and a rule file with `max_age_days` answered E_DATE_MISSING on a page that
+# printed three dates. Up to 24 non-digits may now sit in between - enough for "izdavanja:" and "valute:", short
+# enough that the pattern cannot run past the value it names into another field on the same line.
+DATE_RE = re.compile(r"(?:Datum|Date)\b[^0-9\n]{0,24}(\d{2}[./]\d{2}[./]\d{4})", re.IGNORECASE)
 # the currency is printed in different places: "Valuta: BAM", "Currency / Valuta računa: EUR", "1.234,56 KM"
 CURRENCY_RE = re.compile(r"(?:Valuta|Currency)[^A-Za-z]{0,30}([A-Z]{3})|\b(BAM|KM|EUR|USD|GBP|CHF)\b")
 NUM = r"(\d{1,3}(?:[.,]\d{3})*[.,]\d{2})"

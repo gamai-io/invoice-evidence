@@ -298,3 +298,27 @@ class OcrTimeout(unittest.TestCase):
         self.assertEqual(entry["verdict"], "unverified")
         self.assertEqual(entry["source"], "timeout")
         self.assertTrue(any("timed out" in p for p in entry["problems"]))
+
+
+class BookableFlag(unittest.TestCase):
+    """Verified is arithmetic; bookable is "may be posted". A proforma is not."""
+
+    def _row(self, **data):
+        entry = {"file": "a.pdf", "verdict": "verified", "data": data}
+        return batch_extract.csv_rows(entry)[0]
+
+    def test_invoice_is_bookable(self):
+        self.assertEqual(self._row(doc_type="invoice", net_total="10", vat="0", total="10")["bookable"], "yes")
+
+    def test_offer_is_not_bookable(self):
+        self.assertEqual(self._row(doc_type="offer", net_total="10", vat="0", total="10")["bookable"], "no")
+
+    def test_duplicate_is_not_bookable(self):
+        entry = {"file": "a.pdf", "verdict": "verified", "duplicate_of": "b.pdf",
+                 "data": {"doc_type": "invoice", "net_total": "10", "vat": "0", "total": "10"}}
+        self.assertEqual(batch_extract.csv_rows(entry)[0]["bookable"], "no")
+
+    def test_unverified_is_not_bookable(self):
+        entry = {"file": "a.pdf", "verdict": "unverified",
+                 "data": {"doc_type": "invoice", "net_total": "10", "vat": "0", "total": "10"}}
+        self.assertEqual(batch_extract.csv_rows(entry)[0]["bookable"], "no")

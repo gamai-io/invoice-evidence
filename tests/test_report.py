@@ -489,3 +489,32 @@ class BatchFolderInput(unittest.TestCase):
             rows = monthly_report.load_entries(tmp)
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["file"], "a.pdf")
+
+
+class OnlyBookableIsSummed(unittest.TestCase):
+    """A proforma and an unverified invoice stay visible but must not inflate the month."""
+
+    def _entry(self, name, doc_type, verdict, total, **extra):
+        entry = {"file": name, "sha256": (name * 8)[:64], "verdict": verdict,
+                 "data": {"doc_type": doc_type, "supplier": "X", "invoice_no": name,
+                          "date": "2021-09-10", "net_total": total, "vat": "0", "total": total,
+                          "currency": "BAM"}}
+        entry.update(extra)
+        return entry
+
+    def test_offer_and_unverified_are_not_summed(self):
+        page, model = report.render([
+            self._entry("a.pdf", "invoice", "verified", "100.00"),
+            self._entry("b.pdf", "offer", "verified", "500.00"),
+            self._entry("c.pdf", "invoice", "unverified", "300.00"),
+        ], "2021-09")
+        self.assertEqual(str(model["totals"]["BAM"]["total"]), "100.00")
+        self.assertEqual(len(model["rows"]), 3)
+        self.assertIn("Sume uključuju", page)
+
+    def test_duplicate_is_not_summed(self):
+        _page, model = report.render([
+            self._entry("a.pdf", "invoice", "verified", "100.00"),
+            self._entry("b.pdf", "invoice", "verified", "100.00", duplicate_of="a.pdf"),
+        ], "2021-09")
+        self.assertEqual(str(model["totals"]["BAM"]["total"]), "100.00")

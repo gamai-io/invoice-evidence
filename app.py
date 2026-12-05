@@ -249,13 +249,18 @@ def _render_verify(model: dict, token: str) -> str:
         footer = "Token nije pronađen u zapisima."
     else:
         currency = f" ({model['totals']['currency']})" if model["totals"]["currency"] else ""
+        totals = model["totals"]
+        all_zero = all(not totals[key] for key in ("net", "vat", "total"))
+        # ZERO_DISPLAY_V1: an unverified record with 0/0/0 did not read zeros, it read nothing.
+        # Printing 0.00 next to "UNVERIFIED" says the opposite of what happened.
+        show = model["verdict"] == "verified" or not all_zero
         fields = [
             ("Dobavljač", model["supplier"] or "—"),
             ("Broj dokumenta", model["invoice_no"] or "—"),
             ("Datum dokumenta", model["date"] or "—"),
-            (f"Neto{currency}", _money(model["totals"]["net"])),
-            (f"PDV{currency}", _money(model["totals"]["vat"])),
-            (f"Ukupno{currency}", _money(model["totals"]["total"])),
+            (f"Neto{currency}", _money(totals["net"]) if show else "— (nije pročitano)"),
+            (f"PDV{currency}", _money(totals["vat"]) if show else "—"),
+            (f"Ukupno{currency}", _money(totals["total"]) if show else "—"),
             ("SHA-256", model["sha256"] or "—"),
             ("Vrijeme zapisa (UTC)", model["created"] or "—"),
             ("Dokument", model["doc_type"] or "—"),

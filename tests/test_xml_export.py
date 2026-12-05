@@ -268,3 +268,19 @@ class VatRateSourceAttribute(unittest.TestCase):
         root = ET.fromstring(xml_export.to_xml(entries, {"generated": "t"}))
         totals = root[0].find("totals")
         self.assertEqual(totals.get("vat_rate_source"), "printed")
+
+
+class BookableAttribute(unittest.TestCase):
+    def test_offer_is_not_bookable(self):
+        import xml.etree.ElementTree as ET
+        entries = [{"file": "a.pdf", "sha256": "x", "verdict": "verified",
+                    "data": {"doc_type": "offer", "net_total": "10", "vat": "0", "total": "10"}}]
+        root = ET.fromstring(xml_export.to_xml(entries, {"generated": "t"}))
+        self.assertEqual(root[0].get("bookable"), "no")
+
+    def test_invoice_is_bookable(self):
+        import xml.etree.ElementTree as ET
+        entries = [{"file": "a.pdf", "sha256": "x", "verdict": "verified",
+                    "data": {"doc_type": "invoice", "net_total": "10", "vat": "0", "total": "10"}}]
+        root = ET.fromstring(xml_export.to_xml(entries, {"generated": "t"}))
+        self.assertEqual(root[0].get("bookable"), "yes")

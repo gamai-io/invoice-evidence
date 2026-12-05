@@ -37,7 +37,8 @@ def norm_text(value: str) -> str:
 
 def norm_number(value: str) -> str:
     """A printed amount as a two-decimal string, accepting 1.234,56 and 1,234.56."""
-    text = str(value or "").strip()
+    # 0.0 is a real amount; `value or ""` turned it into "missing" and scored a correct zero as a miss.
+    text = "" if value is None else str(value).strip()
     if not text:
         return ""
     text = text.replace(" ", "")

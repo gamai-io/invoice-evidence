@@ -28,6 +28,11 @@ class Normalisation(unittest.TestCase):
     def test_date_must_be_identical(self):
         self.assertFalse(field_accuracy.same("date", "2021-09-15", "2021-09-16"))
 
+    def test_zero_amount_matches_zero(self):
+        # 0.00 is a printed amount on a 0% export invoice, not a missing value
+        self.assertTrue(field_accuracy.same("vat", "0.00", 0.0))
+        self.assertTrue(field_accuracy.same("vat", "0.00", 0))
+
     def test_empty_value_never_matches(self):
         self.assertFalse(field_accuracy.same("total", "10.00", ""))
 

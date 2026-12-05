@@ -377,7 +377,18 @@ def reconcile(items: list[dict], net_total: float | None) -> tuple[bool, float]:
     return abs(total - net) <= max(0.02, 0.01 * abs(net)), total
 
 
-def extract(pdf_path: str | Path, net_total: float | None = None) -> dict:
+def items_from_text(body: str) -> list[dict]:
+    """Rows from text that did not come from pdftotext -layout, e.g. the OCR of a scan.
+
+    Same rules as `extract_items`; the caller is responsible for passing text that still has
+    column alignment, because a flat OCR paragraph cannot prove qty * price = amount.
+    """
+    if not (body or "").strip():
+        return []
+    return _settle(_collect(body, _decimal_policy(body)))
+
+
+def extract(pdf_path: str | Path, net_total: float | None = None, text: str = "") -> dict:
     """Rows plus the document-level judgement the batch writer needs.
 
     `items_reconcile` is true only when the rows add up to the net the gate read from the same document. When it is
@@ -390,8 +401,12 @@ def extract(pdf_path: str | Path, net_total: float | None = None) -> dict:
     """
     path = Path(pdf_path)
     items = extract_items(path)
+    fallback = (text or "").strip()
+    if not items and fallback:
+        # a scan has no text layer: the OCR text is the only layout there is
+        items = items_from_text(fallback)
     if not items and net_total:
-        body = _text(path)
+        body = _text(path) or fallback
         if body.strip() and GROSS_HINT.search(body):
             gross_items = _settle(_collect(body, _decimal_policy(body), gross=True))
             if gross_items and reconcile(gross_items, net_total)[0]:

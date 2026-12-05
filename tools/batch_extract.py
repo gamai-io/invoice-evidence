@@ -131,7 +131,7 @@ def process_file(path: Path, rules: dict | None = None, lang: str = "bos") -> di
         parsed = {"items": existing, "items_sum": round(sum(float(i.get("line_total") or 0) for i in existing), 2),
                   "items_reconcile": True, "items_confidence": "high"}
     else:
-        parsed = pdf_items.extract(path, net_total=data.get("net_total"))
+        parsed = pdf_items.extract(path, net_total=data.get("net_total"), text=_text or "")
     entry.update({
         "verdict": verdict,
         "problems": problems,

@@ -292,3 +292,24 @@ class ReconcileArithmetic(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ItemsFromText(unittest.TestCase):
+    """A scan has no text layer; its OCR text is the only layout. Same rules, same refusal."""
+
+    def test_column_text_yields_a_row(self):
+        body = "Artikal 1            2       50,00        100,00\n"
+        items = pdf_items.items_from_text(body)
+        self.assertEqual(len(items), 1)
+        self.assertAlmostEqual(items[0]["line_total"], 100.0, places=2)
+
+    def test_flat_paragraph_invents_nothing(self):
+        self.assertEqual(pdf_items.items_from_text("Ukupno za platiti 100,00 KM"), [])
+
+    def test_empty_text_is_empty(self):
+        self.assertEqual(pdf_items.items_from_text(""), [])
+        self.assertEqual(pdf_items.items_from_text("   "), [])
+
+    def test_rows_that_do_not_multiply_are_dropped(self):
+        body = "Artikal 1            2       50,00        999,00\n"
+        self.assertEqual(pdf_items.items_from_text(body), [])

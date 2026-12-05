@@ -9,19 +9,29 @@ its right.
 
 Rules, each one because a real invoice broke the simpler version:
 
+- **every page is read**, not just the first: a totals block printed on page 2 used to be invisible, and the gate
+  then summed page 1's items and called the result `verified` (ALL_PAGES_V1, 2026-12-05);
 - a row is a set of words whose vertical centres overlap;
 - a label row's amount is the first money-shaped word to its right on that row, or, if the label is alone, the
   money word with the smallest horizontal distance in the nearest row below within 12 points;
 - when two money words compete, the one in the column whose x-range is shared by most numbers on the page wins
   (the amount column), not the leftmost;
+- when several pages carry a totals block and the values **disagree**, that is not a choice to make: the document
+  is reported as `conflicting-totals` and the gate must refuse it (never pick one page's numbers);
 - three decimals (`982.830`) are read as thousands **only** when the same document also prints four-digit groups;
   otherwise the last separator is decimal.
+
+BOUNDED_CANDIDATES_V1 (2026-12-05): the old identity search was O(net x vat x total) over every money word, so a
+single huge page (1400 repeating labelled rows) spent 107 s in `parse_words` and a 30 KB file timed out a batch
+worker. Candidate values are now de-duplicated and the total list is searched with `bisect`, which makes the same
+page finish in well under a second without changing which triple wins.
 """
 from __future__ import annotations
 
 import re
 import subprocess
 import xml.etree.ElementTree as ET
+from bisect import bisect_left
 from pathlib import Path
 
 # MONEY_4DP_V1 (2026-12-04): Serbian/Bosnian ERP exports print unit prices and totals with four decimals
@@ -35,35 +45,69 @@ NET_LABEL = re.compile(r"iznos\s+bez\s+pdv|ukupan\s+iznos\s+bez\s+pdv|neto(?:\s+
 VAT_LABEL = re.compile(r"\bpdv\b(?!\s*broj)|\bvat\b|porez", re.I)
 TOTAL_LABEL = re.compile(r"za\s+(uplatu|platiti|pla\u0107anje)|sa\s+pdv|ukupno(?!\s*(bez|pdv))|total|amount\s+due", re.I)
 
+# BOUNDED_CANDIDATES_V1: a real invoice names a handful of totals lines, but a pathological page can print the same
+# label on every row. Beyond this many *distinct* values per list the arithmetic search is capped (keeping the last
+# values, where a totals block sits) so one file cannot pin a CPU. The cap is far above any real document.
+MAX_CANDIDATES = 1000
+
+XHTML = "{http://www.w3.org/1999/xhtml}"
+
 
 def _words(path: Path) -> list[dict]:
-    done = subprocess.run(["pdftotext", "-bbox-layout", "-f", "1", "-l", "1", str(path), "-"],
+    """Every word on every page, with a 1-based `page` number.
+
+    ALL_PAGES_V1 (2026-12-05): this used to pass `-f 1 -l 1`, so a totals block on page 2 did not exist for the
+    reader. The gate then summed page 1's items and returned `verified` with numbers the paper never printed.
+    """
+    done = subprocess.run(["pdftotext", "-bbox-layout", str(path), "-"],
                           capture_output=True, text=True, timeout=120)
     if done.returncode != 0 or "<word" not in done.stdout:
         return []
     root = ET.fromstring(done.stdout)
-    out = []
-    for word in root.iter("{http://www.w3.org/1999/xhtml}word"):
+    out: list[dict] = []
+
+    def take(word: ET.Element, page: int) -> None:
         try:
-            out.append({"text": (word.text or "").strip(),
-                        "x0": float(word.get("xMin", 0)), "x1": float(word.get("xMax", 0)),
-                        "y0": float(word.get("yMin", 0)), "y1": float(word.get("yMax", 0))})
+            text = (word.text or "").strip()
+            if text:
+                out.append({"text": text,
+                            "x0": float(word.get("xMin", 0)), "x1": float(word.get("xMax", 0)),
+                            "y0": float(word.get("yMin", 0)), "y1": float(word.get("yMax", 0)),
+                            "page": page})
         except (TypeError, ValueError):
-            continue
-    return [w for w in out if w["text"]]
+            return
+
+    pages = list(root.iter(XHTML + "page"))
+    if pages:
+        for number, page in enumerate(pages, 1):
+            for word in page.iter(XHTML + "word"):
+                take(word, number)
+    else:                                   # a poppler build without <page> wrappers: one page is the honest reading
+        for word in root.iter(XHTML + "word"):
+            take(word, 1)
+    return out
 
 
 def _rows(words: list[dict], tolerance: float = 3.0) -> list[list[dict]]:
+    """Group words into rows by vertical centre.
+
+    Sorted grouping is O(n log n); the previous "scan every existing row for each word" was O(n x rows), which on a
+    page with thousands of rows did more work than the arithmetic it fed.
+    """
     rows: list[list[dict]] = []
+    current: list[dict] = []
+    centre0 = 0.0
     for word in sorted(words, key=lambda w: (w["y0"], w["x0"])):
         centre = (word["y0"] + word["y1"]) / 2
-        for row in rows:
-            ref = (row[0]["y0"] + row[0]["y1"]) / 2
-            if abs(centre - ref) <= tolerance:
-                row.append(word)
-                break
+        if current and abs(centre - centre0) <= tolerance:
+            current.append(word)
         else:
-            rows.append([word])
+            if current:
+                rows.append(current)
+            current = [word]
+            centre0 = centre
+    if current:
+        rows.append(current)
     for row in rows:
         row.sort(key=lambda w: w["x0"])
     return rows
@@ -151,16 +195,146 @@ def _value(text: str, policy: str) -> float | None:
     return -value if negative else value
 
 
+def _unique(values: list[float]) -> list[float]:
+    """Drop repeated amounts while keeping the printed order.
+
+    The cubic search used to walk the same `100.00` 2800 times on a page that printed it 1400 times. Arithmetic is
+    unchanged: a value that appears twice is the same candidate as the value that appears once.
+    """
+    seen: set[float] = set()
+    out: list[float] = []
+    for value in values:
+        key = round(value, 4)
+        if key not in seen:
+            seen.add(key)
+            out.append(value)
+    return out
+
+
+def _bound(values: list[float]) -> list[float]:
+    """Keep the search bounded; the last values are where a totals block is printed."""
+    return values if len(values) <= MAX_CANDIDATES else values[-MAX_CANDIDATES:]
+
+
+def _closest_triple(net_c: list[float], vat_c: list[float], total_c: list[float],
+                    tolerance: float = 0.11) -> tuple[float, float, float] | None:
+    """The (net, vat, total) whose `net + vat` is closest to the printed total.
+
+    BOUNDED_CANDIDATES_V1: de-duplicate, sort the totals and `bisect` the expected total instead of comparing every
+    pair against every total. Same winner, O(net x vat x log(total)) instead of O(net x vat x total).
+    """
+    nets, vats, totals = _bound(_unique(net_c)), _bound(_unique(vat_c)), _bound(_unique(total_c))
+    if not nets or not vats or not totals:
+        return None
+    ordered = sorted(totals)
+    last = len(ordered) - 1
+    best: tuple[float, float, float] | None = None
+    best_error = tolerance
+    for net in nets:
+        for vat in vats:
+            target = net + vat
+            index = bisect_left(ordered, target)
+            for position in (index - 1, index):
+                if 0 <= position <= last:
+                    error = abs(target - ordered[position])
+                    if error < best_error:
+                        best, best_error = (net, vat, ordered[position]), error
+    return best
+
+
+def _same_totals(left: dict, right: dict, tolerance: float = 0.005) -> bool:
+    for key in ("net_total", "vat", "total"):
+        a, b = left.get(key), right.get(key)
+        if a is None or b is None:
+            if a is not b:
+                return False
+        elif abs(a - b) > tolerance:
+            return False
+    return True
+
+
+def _conflict_fields(readings: list[dict]) -> dict:
+    """A gate input built only from printed values, chosen so the arithmetic cannot pass.
+
+    No page's block is adopted: we take one printed net, one printed VAT and one printed total from the conflicting
+    pages and pick the combination whose `net + vat` is *not* the total. The gate then refuses the document. The
+    flag says why. Returning an empty dict instead would let the caller fall through to the page-1 text reader and
+    verify one page while the other page contradicts it.
+    """
+    nets = _bound(_unique([f["net_total"] for f in readings if f.get("net_total") is not None]))
+    vats = _bound(_unique([f["vat"] for f in readings if f.get("vat") is not None]))
+    totals = _bound(_unique([f["total"] for f in readings if f.get("total") is not None]))
+    for net in nets:
+        for vat in vats:
+            for total in totals:
+                if abs((net + vat) - total) > 0.05:
+                    return {"net_total": net, "vat": vat, "total": total, "totals_conflict": True}
+    # only a lone total on several pages: there is no net/vat pair to contradict, so carry no numbers at all
+    return {"totals_conflict": True}
+
+
+IDENTITY_KEYS = ("supplier", "invoice_no", "date", "currency")
+
+
+def _identity(pages: list[dict]) -> dict:
+    """Fields that sit in the letterhead: the first page that prints one wins.
+
+    A totals block on page 2 must not cost the invoice number from page 1. TOTALS come from the page that prints
+    them; identity fields are merged across the pages in page order, which is what "read the whole document" means.
+    """
+    merged: dict = {"supplier": None, "invoice_no": None, "date": None, "currency": None, "items": []}
+    for fields in pages:
+        for key in IDENTITY_KEYS:
+            if merged[key] is None and fields.get(key) not in (None, "", []):
+                merged[key] = fields[key]
+    return merged
+
+
 def read_pdf(path: str | Path) -> tuple[dict, str]:
+    """Read every page; the totals block may be on any of them.
+
+    When more than one page prints a totals block, identical blocks are the same reading (a continuation page that
+    repeats the header). Blocks that **disagree** are not a choice: no page is adopted, and the returned numbers are
+    a printed net/vat/total combination that cannot add up, tagged `totals_conflict`, so the gate refuses it.
+    """
     path = Path(path)
     words = _words(path)
     if not words:
         return {}, "no-text-layer"
-    return parse_words(words)
+    by_page: dict[int, list[dict]] = {}
+    for word in words:
+        by_page.setdefault(int(word.get("page") or 1), []).append(word)
+    if len(by_page) <= 1:
+        return parse_words(words)
+
+    pages: list[dict] = []
+    for page in sorted(by_page):
+        fields, _reason = parse_words(by_page[page])
+        pages.append(fields)
+    readings = [fields for fields in pages if fields.get("total") is not None]
+    if not readings:
+        # no page printed a totals block: the same `no-totals` the single-page reader returns, no invention
+        return {}, "no-totals"
+
+    def completeness(fields: dict) -> int:
+        return sum(fields.get(key) is not None for key in ("net_total", "vat", "total"))
+
+    top = max(completeness(fields) for fields in readings)
+    best = [fields for fields in readings if completeness(fields) == top]
+    for other in best[1:]:
+        if not _same_totals(best[0], other):
+            # CONFLICTING_TOTALS_V1: two pages say different things. Picking one would put a number on the
+            # document that the other page contradicts; the caller must see an unverified document instead.
+            merged = _identity(pages)
+            merged.update(_conflict_fields(best))
+            return merged, "conflicting-totals"
+    merged = _identity(pages)
+    merged.update({key: best[0].get(key) for key in ("net_total", "vat", "total")})
+    return merged, "pdf-columns"
 
 
 def parse_words(words: list[dict]) -> tuple[dict, str]:
-    """The same logic as `read_pdf`, over words that came from anywhere (text layer or OCR boxes)."""
+    """The same logic as `read_pdf`, over one page of words that came from anywhere (text layer or OCR boxes)."""
     if not words:
         return {}, "no-text-layer"
     rows = _rows(words)
@@ -196,6 +370,7 @@ def parse_words(words: list[dict]) -> tuple[dict, str]:
         elif VAT_LABEL.search(text) and "stopa" not in low:
             vat_c.extend(values)
 
+    labeled_net = list(net_c)                  # the net rows the page actually labelled, before widening
     # UKUPAN_IZNOS_NET_V1 (2026-12-03): some layouts print the net as "Ukupan iznos" and the total as "Ukupno",
     # so with no explicit net label the total candidates are also net candidates and the identity decides. It
     # only widens the search - a triple still has to satisfy net + vat = total.
@@ -205,17 +380,18 @@ def parse_words(words: list[dict]) -> tuple[dict, str]:
     # arithmetic identity: pick the triple whose net + vat equals the total
     if any(value > 0 for value in vat_c):
         vat_c = [value for value in vat_c if value > 0]   # a zero from an item row is not the VAT line
-    best: tuple[float, float, float] | None = None
-    best_error = 0.11
-    for net in net_c:
-        for vat in vat_c:
-            for total in total_c:
-                error = abs((net + vat) - total)
-                if error < best_error:
-                    best, best_error = (net, vat, total), error
+    best = _closest_triple(net_c, vat_c, total_c)
     found: dict[str, float] = {}
     if best:
         found = {"net_total": best[0], "vat": best[1], "total": best[2]}
+    elif labeled_net and vat_c and total_c:
+        # PRINTED_TRIPLE_V1 (2026-12-05): all three lines are printed but they do not add up (bad_p2: 2000 + 340
+        # vs a printed 9999). The old code returned the lone total, the caller fell through to the OCR path, and
+        # the gate summed the items and said `verified`. Hand the printed numbers to the gate and let it refuse.
+        closest = _closest_triple(labeled_net, vat_c, total_c, tolerance=float("inf"))
+        if closest:
+            found = {"net_total": closest[0], "vat": closest[1], "total": closest[2],
+                     "totals_inconsistent": True}
     elif total_c and vat_c:
         # DERIVE_TRIPLE_V1 (2026-12-04): the net label is often absent while the VAT and the total are printed.
         # Pick the VAT candidate for which (total - vat) is a positive net and vat is 17% of it; that is the same

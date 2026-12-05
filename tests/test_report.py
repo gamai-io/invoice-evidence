@@ -140,11 +140,14 @@ class Amounts(ReportBase):
         page = report.build([entry(data={"date": "2021-09-15"})], "2026-11")
         self.assertIn("Nema faktura za mjesec", page)
 
-    def test_undated_rows_can_be_excluded(self):
+    def test_undated_rows_are_out_of_the_month_but_counted(self):
+        # a document with no date does not belong to a month somebody picked; it is named, not silently added
         page = report.build([entry(data={"date": ""})], "2026-11")
-        self.assertIn("GAMA DOO", page)
-        page = report.build([entry(data={"date": ""})], "2026-11", {"include_undated": False})
         self.assertIn("Nema faktura za mjesec", page)
+        self.assertIn("Bez datuma", page)
+        self.assertIn("1", page)
+        included = report.build([entry(data={"date": ""})], "2026-11", {"include_undated": True})
+        self.assertIn("GAMA DOO", included)
 
 
 class EvidenceAndHash(ReportBase):

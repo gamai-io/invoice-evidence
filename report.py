@@ -327,18 +327,25 @@ def _prepare(entries: Iterable[Mapping[str, Any]], month: str, meta: Mapping[str
              base: str = DEFAULT_BASE) -> dict[str, Any]:
     entries = list(entries or [])
     month = month or _suggest_month(entries)
-    include_undated = bool((meta or {}).get("include_undated", True))
+    # UNDATED_V1 (2026-12-05): a document with no date does not belong to a month somebody picked. It used to be
+    # pulled in silently, so a month with two invoices reported eighteen. Excluded by default, counted and named.
+    include_undated = bool((meta or {}).get("include_undated", False))
     base = str(base or DEFAULT_BASE).strip() or DEFAULT_BASE
     tokens = _tokens_by_sha()
 
     selected = []
+    undated = 0
     for entry in entries:
         entry_month = _month_of(entry)
+        if not entry_month and not include_undated:
+            undated += 1
+            continue
         if entry_month == month or (not entry_month and include_undated):
             selected.append(entry)
 
     rows: list[dict[str, Any]] = []
-    counts = {"total": len(selected), "verified": 0, "unverified": 0, "error": 0, "duplicate": 0}
+    counts = {"total": len(selected), "verified": 0, "unverified": 0, "error": 0, "duplicate": 0,
+              "undated": undated}
     totals: dict[str, dict[str, Any]] = defaultdict(
         lambda: {"count": 0, "net": ZERO, "vat": ZERO, "total": ZERO}
     )
@@ -626,6 +633,7 @@ def render(entries: Iterable[Mapping[str, Any]], month: str = "", meta: Mapping[
             ("unverified", "Neprovjereno"),
             ("error", "Greške"),
             ("duplicate", "Duplikati"),
+            ("undated", "Bez datuma (nije uključeno)"),
         )
     )
 

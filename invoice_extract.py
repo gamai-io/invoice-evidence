@@ -424,6 +424,21 @@ def gate(data: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     if iban_state is False:
         problems.append(iban_detail)
 
+    # ZERO_GUARD_V1 (2026-12-05): a document whose amounts are all 0.00 satisfies every equation there is.
+    # A vision model that returns zeros, or a scan with no readable totals, would therefore "verify" while the
+    # paper says 2,435.03 - measured with qwen2.5vl on auto024. An invoice without a positive total is refused.
+    if _kind["type"] == "invoice":
+        _net = data.get("net_total")
+        _total = data.get("total")
+        try:
+            _net_f = float(_net) if _net is not None else None
+            _total_f = float(_total) if _total is not None else None
+        except (TypeError, ValueError):
+            _net_f = _total_f = None
+        # Only an exact zero: a credit note legitimately carries a negative total and must keep its own rules.
+        if _total_f == 0 and (_net_f is None or _net_f == 0):
+            problems.append("amount is zero: an invoice with a zero total cannot be verified")
+
     # DOCTYPE_V1: name what arrived. A delivery note is not a broken invoice, and saying so is the difference
     # between a bookkeeper trusting the refusal list and ignoring it.
     data["doc_type"] = _kind["type"]

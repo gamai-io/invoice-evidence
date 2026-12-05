@@ -176,13 +176,19 @@ def _page_text(image: str | Path, lang: str, langs: tuple[str, ...], dpi: int, p
     return best
 
 
-def layout_text(pdf_path: str | Path, dpi: int = 300, lang: str = "bos",
+def layout_text(pdf_path: str | Path, dpi: int = 400, lang: str = "bos",
                 langs: tuple[str, ...] = ("bos", "hrv", "eng"), max_pages: int | None = None,
                 psm: int = 6, timeout: float = 180, _render=None, _ocr=None) -> str:
     """The scanned PDF as column-aligned text, one line per row. "" when it cannot be read, never an exception.
 
     `_render` and `_ocr` are the same seams `pdf_scan.scan` has: they let a test feed a known page without a
     scanner or a Tesseract install.
+
+    LAYOUT_DPI_V1 (2026-12-05): 300 dpi read the German export invoices' item table well enough for most rows, but
+    on one row the quantity `1` came back as the letter `a` (`a  81,35 €  81,35 €`), so that row proved no
+    arithmetic, the rows summed 130,73 short of the printed net and the whole file stayed unreconciled. The same
+    page at 400 dpi reads every cell. The totals pass already renders at 400 for the same reason; the layout pass
+    now matches it. Cost on the corpus: ~1.3x per scanned page (8.4 s -> 10.5 s for a three-page invoice).
     """
     source = Path(pdf_path)
     try:

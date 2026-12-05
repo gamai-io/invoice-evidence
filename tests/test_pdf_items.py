@@ -313,3 +313,40 @@ class ItemsFromText(unittest.TestCase):
     def test_rows_that_do_not_multiply_are_dropped(self):
         body = "Artikal 1            2       50,00        999,00\n"
         self.assertEqual(pdf_items.items_from_text(body), [])
+
+    def test_row_that_starts_with_its_quantity_is_read(self):
+        """ROW_START_V1: a scan prints the quantity at the start of the line, with no description before it."""
+        body = "1       1.542,45 €     1.542,45 €\n"
+        items = pdf_items.items_from_text(body)
+        self.assertEqual(len(items), 1)
+        self.assertAlmostEqual(items[0]["qty"], 1.0)
+        self.assertAlmostEqual(items[0]["line_total"], 1542.45, places=2)
+
+    def test_wrapped_cells_are_joined_only_when_they_multiply(self):
+        """WRAPPED_ROW_V1: quantity ends the description line, price and amount start the next one."""
+        body = ("72003     10130401  AFC Air Filter Cartridge                    6\n"
+                "32,50 €      195,00 €\n")
+        items = pdf_items.items_from_text(body)
+        self.assertEqual(len(items), 1)
+        self.assertAlmostEqual(items[0]["qty"], 6.0)
+        self.assertAlmostEqual(items[0]["line_total"], 195.0, places=2)
+        self.assertIn("AFC Air Filter Cartridge", items[0]["name"])
+
+    def test_wrapped_amount_on_the_next_line(self):
+        body = ("4004    10110929 CAF-2 Water separator for abrasive blasting G1\"     1     69,55 €\n"
+                "69,55 €\n")
+        items = pdf_items.items_from_text(body)
+        self.assertEqual(len(items), 1)
+        self.assertAlmostEqual(items[0]["line_total"], 69.55, places=2)
+
+    def test_wrapped_cells_that_do_not_multiply_are_refused(self):
+        body = ("4004    10110929  Water separator                                    1     69,55 €\n"
+                "75,00 €\n")
+        self.assertEqual(pdf_items.items_from_text(body), [])
+
+    def test_name_comes_from_the_line_above_its_numbers(self):
+        body = ("7001    10110031 SYSTEM-50-COMFORT\n"
+                "1       1.542,45 €     1.542,45 €\n")
+        items = pdf_items.items_from_text(body)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["name"], "SYSTEM-50-COMFORT")

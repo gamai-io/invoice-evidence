@@ -199,14 +199,21 @@ def _clean_name(leading: list[str]) -> str:
 
 
 def _fallback_name(previous: list[str] | None) -> str:
-    """The description when the item row itself carries none (some exports print it on the line above)."""
+    """The description when the item row itself carries none (some exports print it on the line above).
+
+    NAME_ABOVE_V1 (2026-12-05): the line above an item is often its own print line - "7001 10110031
+    SYSTEM-50-COMFORT" with the numbers on the next line. The old rule refused any line that started with a
+    number, so six scanned rows reached the CSV with an empty description while their name sat one line up. The
+    line is cleaned the same way `_clean_name` cleans a row (row number and article code dropped); what remains
+    must still be text, not the table header and not a number.
+    """
     if not previous:
         return ""
-    line = " ".join(previous).strip()
+    line = _clean_name(previous)
     low = line.lower()
     if len(line) < 3 or not re.search(r"[A-Za-zÀ-ž]", line):
         return ""
-    if _number(previous[0]) is not None or any(word in low for word in HEADER_WORDS):
+    if _number(line.split()[0]) is not None or any(word in low for word in HEADER_WORDS):
         return ""
     return line
 

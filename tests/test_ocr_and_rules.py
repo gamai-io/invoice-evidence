@@ -42,6 +42,18 @@ class Ocr(unittest.TestCase):
         self.assertIsNone(parsed["net_total"])
         self.assertIsNone(parsed["total"])
 
+    def test_the_date_is_read_past_the_word_between_label_and_value(self):
+        """DATE_LABEL_V1: "Datum izdavanja: 13.02.2024" is the invoice date; the old pattern only allowed "Datum: ".
+
+        Without this the GAMA invoice (auto010) carried no date, and a rule file with `max_age_days` answered
+        E_DATE_MISSING on a page that printed three dates.
+        """
+        self.assertEqual(ocr_adapter.parse("Datum izdavanja:   13.02.2024\n")["date"], "2024-02-13")
+        self.assertEqual(ocr_adapter.parse("Datum isporuke: 02.12.2022\n")["date"], "2022-12-02")
+        self.assertEqual(ocr_adapter.parse("Datum valute: 31.01.2026\n")["date"], "2026-01-31")
+        # and it still refuses to read a date the page did not print on the same line
+        self.assertIsNone(ocr_adapter.parse("Datum:\n\n")["date"])
+
     @unittest.skipUnless(have_tesseract(), "tesseract is not installed")
     def test_the_real_scan_reads_the_same_totals_the_case_study_recorded(self):
         parsed, _ = ocr_adapter.extract(IMAGE)

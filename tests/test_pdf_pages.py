@@ -183,6 +183,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
+@unittest.skipUnless(shutil.which("pdftotext"), "the column reader shells out to poppler")
 class PartialTotalsOnALaterPage(unittest.TestCase):
     """A page-2 'Ukupno 9999,00' must not be overwritten by page-1 arithmetic."""
 

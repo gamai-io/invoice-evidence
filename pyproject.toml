@@ -3,8 +3,8 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "gamai-floor-copilot"
-version = "0.8.0"
+name = "gamai-invoice-evidence"
+version = "0.8.1"
 description = "Evidence-gated invoice intake: read a PDF, prove the arithmetic, refuse what does not reconcile"
 readme = "README.md"
 requires-python = ">=3.10"

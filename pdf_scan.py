@@ -293,6 +293,25 @@ def scan(path: str | Path, lang: str = "bos", langs: tuple[str, ...] | None = No
     }
 
 
+def layout_text(pdf_path: str | Path, **kwargs) -> str:
+    """The scan as column-aligned text (one line per row), for the item parser.
+
+    `extract_any` reads totals from the word boxes; the line items need the columns back as text. `ocr_layout`
+    rebuilds them from the same Tesseract boxes. Scans previously reached `pdf_items` as one flat paragraph, where
+    the quantity column sat one space from the description and the row could not prove `qty * price = amount`, so
+    almost no scanned invoice produced an item. This is a separate entry point on purpose: `extract()` and
+    `scan()` behave exactly as before, and a missing Tesseract is "" here, not an exception.
+
+    LAYOUT_TEXT_V1 (2026-12-05).
+    """
+    try:
+        import ocr_layout
+
+        return ocr_layout.layout_text(pdf_path, **kwargs)
+    except Exception:                                           # noqa: BLE001 - no layout is not a crash
+        return ""
+
+
 # ---------------------------------------------------------------- fields
 
 # A German export invoice prints `331,50 €` and Tesseract glues the symbol to the amount. The column parser's money

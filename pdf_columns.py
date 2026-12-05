@@ -426,8 +426,7 @@ def parse_words(words: list[dict]) -> tuple[dict, str]:
     if currency:
         raw = (currency.group(1) or currency.group(2) or "").upper()
         code = {"KM": "BAM"}.get(raw, raw)
-    supplier = next((row[0]["text"] for row in rows if row and len(row[0]["text"]) > 3
-                     and not MONEY.match(row[0]["text"])), None)
+    supplier = _supplier(rows)
 
     fields = {
         "supplier": supplier,
@@ -473,3 +472,32 @@ def _invoice_no(rows) -> str | None:
         if len(found) > 1:
             return None
     return None
+
+
+SUPPLIER_LEGAL = re.compile(r"\b(doo|d\.?o\.?o\.?|dd|d\.?d\.?|obrt|j\.?d\.?o\.?o\.?|s\.?p\.?|d\.?n\.?o\.?o\.?|gmbh|ag|inc|llc|ltd)\b", re.I)
+BUYER_LABEL = re.compile(r"\b(kupac|primaoc|naru[cč]ilac|za kupca|buyer|bill\s*to|customer)\b", re.I)
+NOT_A_NAME = re.compile(r"\b(datum|rok\s*pla[cć]anja|pla[cć]anje|dospije[cć]e|valuta|iznos|ra[cč]un\s*br|telefon|fax|e-?mail|www|iban|žiro|ziro)\b", re.I)
+
+
+def _supplier(rows) -> str | None:
+    """The seller's name, not the buyer's.
+
+    SUPPLIER_V1 (2026-12-05): taking the first non-money word of the first row returned the city ("Žabljak") or a
+    column header. The seller is a row that carries a legal form, is short enough to be a name, is not a label
+    row ("Datum izdavanja ... Rok plaćanja") and is not behind a buyer label; the highest such row wins.
+    """
+    candidates: list[tuple[int, str]] = []
+    for index, row in enumerate(rows):
+        text = " ".join(word["text"] for word in row).strip()
+        text = re.sub(r"\s{2,}", " ", text)
+        if not (4 <= len(text) <= 70):
+            continue
+        if BUYER_LABEL.search(text) or NOT_A_NAME.search(text):
+            continue
+        if not SUPPLIER_LEGAL.search(text):
+            continue
+        candidates.append((index, text))
+    if candidates:
+        return min(candidates, key=lambda item: item[0])[1]
+    return next((row[0]["text"] for row in rows if row and len(row[0]["text"]) > 3
+                 and not MONEY.match(row[0]["text"])), None)

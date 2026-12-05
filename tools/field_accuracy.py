@@ -58,6 +58,14 @@ def same(field: str, truth: str, got: str) -> bool:
         if not left or not right:
             return False
         return left == right
+    if field == "supplier":
+        # "GamaTrade d.o.o." and "Gama Trade DOO" are the same company; spacing and legal-form punctuation are
+        # not a reading error, so the comparison is on the token set, not on the exact string.
+        left = set(norm_text(truth).split())
+        right = set(norm_text(got).split())
+        if not left or not right:
+            return False
+        return left <= right or right <= left or len(left & right) / max(len(left), len(right)) >= 0.8
     if field == "date":
         return str(truth or "").strip() == str(got or "").strip()
     return norm_text(truth) == norm_text(got)

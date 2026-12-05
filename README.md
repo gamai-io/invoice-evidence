@@ -176,12 +176,12 @@ page (independent of this code) and compared field by field with `tools/field_ac
 | total / net | 88 % | a missing totals block is not counted as a match |
 | VAT | 94 % | 0 % on an export invoice is an amount, not a missing value |
 | currency | 85 % | |
-| date | 75 % | the missing ones are scans with no date in the text |
+| date | 85 % | 'Datum izdavanja', 'Date paid August 19, 2026' and a proforma's 'Od … do …' are all read |
 | invoice number | 82 % | read from a label or from the title ("RAČUN-OTPREMNICA 211-21") |
 | supplier | 100 % | with `company.json` and `--direction`; 40 % without them, because a purchase invoice prints us as prominently as the seller |
 | doc_type | 65 % | a proforma is its own type here; the remaining misses are the export invoices |
 
-Overall 84.5 % of 148 fields with the direction known (75 % incoming, 91.7 % outgoing). Reproduce with `python3 tools/field_accuracy.py --truth <file> --batch <out>`; the
+Overall 85.8 % of 148 fields with the direction known (78.1 % incoming, 91.7 % outgoing). Reproduce with `python3 tools/field_accuracy.py --truth <file> --batch <out>`; the
 truth file is not shipped, because a sample typed from the parser's own output would prove nothing.
 
 

@@ -214,8 +214,10 @@ def extract_any(path: str | Path, lang: str = "bos") -> tuple[dict, str, str]:
             fields, source = pdf_columns.read_pdf(source_path)
         except Exception:
             fields, source = {}, "columns-failed"
-        if fields.get("total") is not None and fields.get("net_total") is not None \
-                and fields.get("vat") is not None:
+        # COLUMNS_PARTIAL_V1 (2026-12-05): if the column reader found *any* printed total, the document has a
+        # totals value and later paths must not replace it. Falling through to OCR because the triple was
+        # incomplete let a page-2 "Ukupno 9999,00" be overwritten by totals computed from page-1 items.
+        if any(fields.get(key) is not None for key in ("total", "net_total", "vat")):
             # COLUMNS_TEXT_V1 (2026-12-04): the column reader returns exact numbers but drops the page text, and
             # the gate now needs the rate the document prints ("MwSt 0%") to decide what the numbers mean. The
             # text was already what the fallback path reads; returning it costs one pdftotext call and is what

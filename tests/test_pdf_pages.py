@@ -181,3 +181,36 @@ class BoundedSearch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PartialTotalsOnALaterPage(unittest.TestCase):
+    """A page-2 'Ukupno 9999,00' must not be overwritten by page-1 arithmetic."""
+
+    def _pdf(self, path):
+        from reportlab.pdfgen import canvas
+        c = canvas.Canvas(str(path))
+        c.drawString(50, 800, "FAKTURA 1")
+        c.drawString(50, 780, "Dobavljac X")
+        c.drawString(50, 740, "Artikal A")
+        c.drawString(300, 740, "20")
+        c.drawString(380, 740, "100,00")
+        c.drawString(470, 740, "2000,00")
+        c.drawString(380, 700, "PDV 17%:")
+        c.drawString(470, 700, "340,00")
+        c.showPage()
+        c.drawString(50, 700, "Ukupno: 9999,00")
+        c.save()
+
+    def test_total_only_on_page_two_is_kept_and_refused(self):
+        import tempfile
+        from pathlib import Path
+        import invoice_extract
+        import ocr_adapter
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "onlytotal.pdf"
+            self._pdf(path)
+            fields, _text, source = ocr_adapter.extract_any(path)
+            self.assertEqual(source, "pdf-columns")
+            self.assertEqual(float(fields.get("total")), 9999.0)
+            _data, problems = invoice_extract.gate(dict(fields))
+            self.assertTrue(any("9999" in p for p in problems), problems)

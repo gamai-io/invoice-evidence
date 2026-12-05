@@ -468,13 +468,26 @@ def extract(pdf_path: str | Path, net_total: float | None = None, text: str = ""
     totals block (the OLX predracun: 1 x 50.43, amount 59.00, "Sveukupno bez PDV 50.43"). Those rows are read in a
     second pass only when the document says the column carries VAT, and they are kept only if they reconcile with
     the document's own net - so the net is evidence, never an assumption.
+
+    LAYOUT_RECONCILE_V1 (2026-12-05): on a scan the caller can only hand over the flat OCR paragraph, and that
+    paragraph sometimes proves two rows that do not add up (auto023: 6 x 10.40 + 1 x 0.28 = 62.68 against a net of
+    1665.30). Because it returned *something*, the column layout was never rebuilt and the file stayed 21 rows
+    short. When the rows from the flat text do not reconcile with the net, the page is rebuilt into columns and
+    the layout's rows are kept only if they do reconcile. The net is still the judge; the second reading is never
+    merged with the first.
     """
     path = Path(pdf_path)
     items = extract_items(path)
+    from_flat_text = False
     fallback = (text or "").strip()
     if not items and fallback:
         # a scan has no text layer: the OCR text is the only layout there is
         items = items_from_text(fallback)
+        from_flat_text = True
+    if from_flat_text and net_total and not reconcile(items, net_total)[0]:
+        laid_out = _layout_items(path)
+        if laid_out and reconcile(laid_out, net_total)[0]:
+            items = laid_out
     if not items and net_total:
         body = _text(path) or fallback
         if body.strip() and GROSS_HINT.search(body):

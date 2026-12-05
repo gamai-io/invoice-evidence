@@ -458,6 +458,24 @@ def items_from_text(body: str) -> list[dict]:
     return _settle(_collect(body, _decimal_policy(body)))
 
 
+def _layout_items(pdf_path: str | Path) -> list[dict]:
+    """Rows from a scan's rebuilt column layout, or [] when the page cannot be read.
+
+    The rebuild is a second OCR pass, so it is only asked for by `extract()` when the flat text's rows did not
+    reconcile - never on the happy path. A missing Tesseract, a rasteriser error or an image that is not a PDF
+    all mean "no second reading", not an exception.
+    """
+    try:
+        import ocr_layout
+
+        layout = ocr_layout.layout_text(pdf_path)
+    except Exception:                                           # noqa: BLE001 - no layout is not a crash
+        return []
+    if not layout.strip():
+        return []
+    return _settle(_collect(layout, _decimal_policy(layout)))
+
+
 def extract(pdf_path: str | Path, net_total: float | None = None, text: str = "") -> dict:
     """Rows plus the document-level judgement the batch writer needs.
 

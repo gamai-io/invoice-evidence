@@ -12,6 +12,7 @@ import sys
 import tempfile
 import shutil
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -288,6 +289,34 @@ class ReconcileArithmetic(unittest.TestCase):
 
     def test_empty_rows_never_reconcile(self):
         self.assertFalse(pdf_items.reconcile([], 0.0)[0])
+
+
+class LayoutSecondReading(unittest.TestCase):
+    """LAYOUT_RECONCILE_V1: a scan's flat OCR text can prove rows that do not add up; the columns are the second
+    reading, and the net decides which reading stands."""
+
+    FLAT = "Artikal 1            1       10,00        10,00\n"
+
+    def test_layout_rows_are_used_when_the_flat_rows_do_not_reconcile(self):
+        laid = pdf_items.items_from_text("Artikal 1            5       20,00       100,00\n")
+        with mock.patch.object(pdf_items, "_layout_items", return_value=laid) as second:
+            out = pdf_items.extract("missing.pdf", net_total=100.0, text=self.FLAT)
+        second.assert_called_once()
+        self.assertTrue(out["items_reconcile"])
+        self.assertAlmostEqual(out["items_sum"], 100.0, places=2)
+
+    def test_layout_rows_that_do_not_reconcile_are_not_used(self):
+        laid = pdf_items.items_from_text("Artikal 1            5       20,00        90,00\n")
+        with mock.patch.object(pdf_items, "_layout_items", return_value=laid):
+            out = pdf_items.extract("missing.pdf", net_total=100.0, text=self.FLAT)
+        self.assertFalse(out["items_reconcile"])
+        self.assertAlmostEqual(out["items_sum"], 10.0, places=2)
+
+    def test_no_second_reading_when_the_flat_rows_already_reconcile(self):
+        with mock.patch.object(pdf_items, "_layout_items") as second:
+            out = pdf_items.extract("missing.pdf", net_total=10.0, text=self.FLAT)
+        second.assert_not_called()
+        self.assertTrue(out["items_reconcile"])
 
 
 if __name__ == "__main__":

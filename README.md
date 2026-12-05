@@ -178,10 +178,10 @@ page (independent of this code) and compared field by field with `tools/field_ac
 | currency | 85 % | |
 | date | 85 % | 'Datum izdavanja', 'Date paid August 19, 2026' and a proforma's 'Od … do …' are all read |
 | invoice number | 82 % | read from a label or from the title ("RAČUN-OTPREMNICA 211-21") |
-| supplier | 100 % | with `company.json` and `--direction`; 40 % without them, because a purchase invoice prints us as prominently as the seller |
+| supplier | 75 % | as shipped; 100 % with `company.json` and `--direction`; 40 % without the list, because a purchase invoice prints us as prominently as the seller |
 | doc_type | 65 % | a proforma is its own type here; the remaining misses are the export invoices |
 
-Overall 85.8 % of 148 fields with the direction known (78.1 % incoming, 91.7 % outgoing). Reproduce with `python3 tools/field_accuracy.py --truth <file> --batch <out>`; the
+Overall **82.4 % of 148 fields as shipped**; 85.8 % when the direction is known per document (78.1 % incoming, 91.7 % outgoing). The higher figure needs a person to say which side each document is, which the tool cannot know on its own. Reproduce with `python3 tools/field_accuracy.py --truth <file> --batch <out>`; the
 truth file is not shipped, because a sample typed from the parser's own output would prove nothing.
 
 

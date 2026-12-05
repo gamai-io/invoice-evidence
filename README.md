@@ -238,8 +238,13 @@ A folder of PDFs in, one CSV a bookkeeper can open plus the record that backs it
 
 ```bash
 python3 tools/batch_extract.py /root/work/invoices_real --out out/batch --store
-# 60 files: 44 verified, 16 unverified, 15 without a totals block, 0 errors, 45 with items (39 reconciled), 225s
+# 60 files: 44 verified, 16 unverified, 15 without a totals block, 0 errors,
+#           45 with items (43 reconciled), 10 bookable, 260s
 ```
+
+**`verified` is not `bookable`.** On this corpus 44 rows reconcile, but only 10 may be posted: the rest are
+proformas, delivery notes and duplicates that would double-count if imported. `bookable` is the flag to read
+before anything enters the books, and the monthly report sums only those rows.
 
 Numbers move with the host: the same corpus produced 42 verified while three OCR runs shared the CPU, and a
 tesseract timeout is now `unverified` with `ocr: timed out` rather than `error`, because a busy machine is not a

@@ -443,17 +443,33 @@ def parse_words(words: list[dict]) -> tuple[dict, str]:
 
 
 def _invoice_no(rows) -> str | None:
-    """The invoice number as printed, or None.
+    """The invoice number as printed, or None when the page does not say it unambiguously.
 
     INVOICE_NO_V1 (2026-12-05): the label and its value must sit on the same row and the value must contain a
-    digit, because the old page-wide search took the first word of the next line ("Usora", "74260") and that
-    column is what duplicate detection keys on.
+    digit. A generic "broj" is a column header in most item tables ("broj | naziv | EAN"), so the specific
+    labels are tried first. If two rows disagree, the answer is None: a wrong number is worse than no number,
+    because duplicates key on it and a false pair hides a real double payment.
     """
-    pattern = re.compile(r"(?:Broj|Nr\.?|No\.?|Invoice)\s*[:#]?\s*((?=[A-Z0-9/.-]*\d)[A-Z0-9][A-Z0-9/.-]{3,})",
-                         re.I)
-    for row in rows:
-        joined = " ".join(word["text"] for word in row)
-        match = pattern.search(joined)
-        if match:
-            return match.group(1)
+    value = r"((?=[A-Z0-9/.-]*\d)[A-Z0-9][A-Z0-9/.-]{3,23})"
+    specific = re.compile(
+        r"(?:Broj\s+(?:ra[cč]una|fakture)|Faktura\s*(?:br\.?|broj)|Ra[cč]un\s*(?:br\.?|broj)"
+        r"|Invoice\s*(?:No\.?|Number|#)|Rechnungs?\s*(?:Nr\.?|Nummer))\s*[:#]?\s*" + value,
+        re.I,
+    )
+    generic = re.compile(r"\b(?:Broj|Nr\.?|No\.?|Invoice)\s*[:#]\s*" + value, re.I)
+    # A 12+ digit run with no separator is a barcode or a company id printed on every invoice, not a number that
+    # identifies this document. Keeping it made thirteen different files share one "invoice number".
+    def _plausible(candidate: str) -> bool:
+        # Runs longer than 11 characters with no separator are barcodes or company ids, not document numbers.
+        return len(candidate) <= 11 or not re.fullmatch(r"\d+", candidate)
+    for pattern in (specific, generic):
+        found = {
+            match.group(1)
+            for row in rows
+            if (match := pattern.search(" ".join(word["text"] for word in row))) and _plausible(match.group(1))
+        }
+        if len(found) == 1:
+            return found.pop()
+        if len(found) > 1:
+            return None
     return None

@@ -225,7 +225,7 @@ class InvoiceNumberExtraction(unittest.TestCase):
 
     def test_value_on_the_same_row(self):
         import pdf_columns
-        self.assertEqual(pdf_columns._invoice_no(self.rows("Broj: 218981800001")), "218981800001")
+        self.assertEqual(pdf_columns._invoice_no(self.rows("Faktura br: 82211")), "82211")
 
     def test_next_row_word_is_not_stolen(self):
         import pdf_columns
@@ -238,3 +238,16 @@ class InvoiceNumberExtraction(unittest.TestCase):
     def test_slash_and_dash_numbers_are_kept(self):
         import pdf_columns
         self.assertEqual(pdf_columns._invoice_no(self.rows("Invoice No: 23/300999")), "23/300999")
+
+    def test_column_header_broj_is_not_a_label(self):
+        import pdf_columns
+        # "broj | naziv | EAN" is the item table header, and the next row carries a barcode
+        self.assertIsNone(pdf_columns._invoice_no(self.rows("broj Naziv EAN", "1 Artikal 1405011120037396")))
+
+    def test_long_digit_run_is_a_barcode_not_a_number(self):
+        import pdf_columns
+        self.assertIsNone(pdf_columns._invoice_no(self.rows("Broj racuna: 218981800001")))
+
+    def test_two_different_numbers_mean_none(self):
+        import pdf_columns
+        self.assertIsNone(pdf_columns._invoice_no(self.rows("Faktura br: 82211", "Faktura br: 82212")))

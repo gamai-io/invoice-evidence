@@ -25,8 +25,14 @@ sudo apt-get install -y poppler-utils tesseract-ocr tesseract-ocr-bos
 ## 2. Obrada foldera
 
 ```bash
-floorcopilot batch /putanja/do/faktura --out out/pilot --pdf --store
+# company.json: nasa imena, da se dobavljac ne zamijeni s nama
+echo '{"names": ["Firma d.o.o."], "pib": ["4200000000000"]}' > company.json
+
+floorcopilot batch /putanja/do/faktura --out out/pilot --pdf --store --direction incoming
 ```
+
+`--direction incoming` znači da obrađujemo **ulazne** fakture (mi smo kupac), pa je dobavljač
+uvijek druga strana na dokumentu. Bez toga alat pogađa i često uzme nas kao dobavljača.
 
 - `--store` upisuje dokaz po fajlu (SHA-256 + token za `/verify`) — bez toga nema QR-a ni provjere.
 - `--pdf` pravi i PDF izvještaj, ne samo HTML.

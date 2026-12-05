@@ -65,7 +65,12 @@ def same(field: str, truth: str, got: str) -> bool:
         right = set(norm_text(got).split())
         if not left or not right:
             return False
-        return left <= right or right <= left or len(left & right) / max(len(left), len(right)) >= 0.8
+        if left <= right or right <= left or len(left & right) / max(len(left), len(right)) >= 0.8:
+            return True
+        # "GamaTrade d.o.o." and "Gama Trade d.o.o." differ only by a space the reader dropped
+        squashed_left = "".join(sorted(left))
+        squashed_right = "".join(sorted(right))
+        return squashed_left in squashed_right or squashed_right in squashed_left
     if field == "date":
         return str(truth or "").strip() == str(got or "").strip()
     return norm_text(truth) == norm_text(got)

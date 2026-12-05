@@ -416,7 +416,10 @@ def parse_words(words: list[dict]) -> tuple[dict, str]:
         return {}, "no-totals"
 
     text_all = "\n".join(" ".join(word["text"] for word in row) for row in rows)
-    invoice = re.search(r"(?:Broj|Nr\.?|No\.?|Invoice)[^A-Za-z0-9]{0,4}([A-Z0-9][A-Z0-9/.-]{3,})", text_all, re.I)
+    # INVOICE_NO_V1 (2026-12-05): the label and its value must sit on the same row, and the value must contain a
+    # digit. The old pattern searched the whole page and happily took the first word of the next line, which put
+    # "Usora" and "74260" into the invoice-number column of twelve verified documents - and duplicates key on it.
+    invoice_no = _invoice_no(rows)
     date = re.search(r"(?:Datum|Date)[^0-9]{0,10}(\d{2})[./](\d{2})[./](\d{4})", text_all, re.I)
     currency = re.search(r"(?:Valuta|Currency)[^A-Za-z]{0,30}([A-Z]{3})|\b(BAM|KM|EUR|USD|GBP|CHF)\b", text_all)
     code = None
@@ -428,7 +431,7 @@ def parse_words(words: list[dict]) -> tuple[dict, str]:
 
     fields = {
         "supplier": supplier,
-        "invoice_no": invoice.group(1) if invoice else None,
+        "invoice_no": invoice_no,
         "date": "%s-%s-%s" % (date.group(3), date.group(2), date.group(1)) if date else None,
         "currency": code,
         "items": [],
@@ -437,3 +440,20 @@ def parse_words(words: list[dict]) -> tuple[dict, str]:
         "total": found.get("total"),
     }
     return fields, "pdf-columns"
+
+
+def _invoice_no(rows) -> str | None:
+    """The invoice number as printed, or None.
+
+    INVOICE_NO_V1 (2026-12-05): the label and its value must sit on the same row and the value must contain a
+    digit, because the old page-wide search took the first word of the next line ("Usora", "74260") and that
+    column is what duplicate detection keys on.
+    """
+    pattern = re.compile(r"(?:Broj|Nr\.?|No\.?|Invoice)\s*[:#]?\s*((?=[A-Z0-9/.-]*\d)[A-Z0-9][A-Z0-9/.-]{3,})",
+                         re.I)
+    for row in rows:
+        joined = " ".join(word["text"] for word in row)
+        match = pattern.search(joined)
+        if match:
+            return match.group(1)
+    return None

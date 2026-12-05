@@ -215,3 +215,26 @@ class PartialTotalsOnALaterPage(unittest.TestCase):
             self.assertEqual(float(fields.get("total")), 9999.0)
             _data, problems = invoice_extract.gate(dict(fields))
             self.assertTrue(any("9999" in p for p in problems), problems)
+
+
+class InvoiceNumberExtraction(unittest.TestCase):
+    """The number must come from the label's own row and must contain a digit."""
+
+    def rows(self, *lines):
+        return [[{"text": token} for token in line.split()] for line in lines]
+
+    def test_value_on_the_same_row(self):
+        import pdf_columns
+        self.assertEqual(pdf_columns._invoice_no(self.rows("Broj: 218981800001")), "218981800001")
+
+    def test_next_row_word_is_not_stolen(self):
+        import pdf_columns
+        self.assertIsNone(pdf_columns._invoice_no(self.rows("Broj:", "Usora 74230")))
+
+    def test_value_without_a_digit_is_refused(self):
+        import pdf_columns
+        self.assertIsNone(pdf_columns._invoice_no(self.rows("Broj: Usora")))
+
+    def test_slash_and_dash_numbers_are_kept(self):
+        import pdf_columns
+        self.assertEqual(pdf_columns._invoice_no(self.rows("Invoice No: 23/300999")), "23/300999")

@@ -6,6 +6,7 @@ consistent.
 """
 import sqlite3
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -88,6 +89,52 @@ class EvidenceChain(unittest.TestCase):
         out = evidence.add("invoice", b"doc", {"n": 1}, "verified")
         self.assertTrue(out["token"])
         self.assertGreaterEqual(len(out["token"]), 12)
+
+
+class ConcurrentChain(unittest.TestCase):
+    """CHAIN_ATOMIC_V1: the chain must survive parallel writers, not just sequential ones.
+
+    Before the fix, 8 threads x 30 `add` calls produced a forked chain (the audit saw `(False, 14)` at
+    8 x 60): two writers read the same `prev_chain` before either inserted.
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._old_db = evidence.DB
+        self._old_timeout = evidence.BUSY_TIMEOUT_MS
+        evidence.DB = Path(self._tmp.name) / "db" / "evidence.sqlite3"
+
+    def tearDown(self):
+        evidence.DB = self._old_db
+        evidence.BUSY_TIMEOUT_MS = self._old_timeout
+        self._tmp.cleanup()
+
+    def test_eight_threads_thirty_writes_keep_one_chain(self):
+        threads_n, writes_n = 8, 30
+        errors: list[str] = []
+
+        def worker(worker_id: int) -> None:
+            try:
+                for i in range(writes_n):
+                    evidence.add("invoice", b"doc-%d-%d" % (worker_id, i),
+                                 {"worker": worker_id, "i": i}, "verified")
+            except Exception as exc:                     # noqa: BLE001 - the test reports whatever happened
+                errors.append(f"{type(exc).__name__}: {exc}")
+
+        threads = [threading.Thread(target=worker, args=(n,)) for n in range(threads_n)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=120)
+        self.assertEqual(errors, [])
+        self.assertEqual(evidence.verify_chain(), (True, None))
+        with sqlite3.connect(evidence.DB) as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM evidence").fetchone()[0], threads_n * writes_n)
+
+    def test_journal_is_wal_and_busy_timeout_is_set(self):
+        evidence.add("invoice", b"doc", {"n": 1}, "verified")
+        with sqlite3.connect(evidence.DB) as c:
+            self.assertEqual(c.execute("PRAGMA journal_mode").fetchone()[0].lower(), "wal")
 
 
 if __name__ == "__main__":

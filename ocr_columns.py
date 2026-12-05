@@ -41,15 +41,15 @@ def word_boxes(image_path: str | pathlib.Path, lang: str = "bos",
 def read_scanned(path: str | pathlib.Path, lang: str = "bos") -> tuple[dict, str]:
     """Fields and reason for an image-only PDF (or an image file)."""
     source = pathlib.Path(path)
-    dpi = None
     if source.suffix.lower() == ".pdf":
-        image, why = ocr_adapter.rasterise(source)      # rasterise renders at 200 dpi
-        if image is None:
-            return {}, "raster-failed: %s" % why
-        dpi = 200
+        # rasterise renders at 200 dpi; the temp PNG is removed by the context manager (TMP_CLEANUP_V1)
+        with ocr_adapter.rasterise_temp(source) as (image, why):
+            if image is None:
+                return {}, "raster-failed: %s" % why
+            words = word_boxes(image, lang=lang, dpi=200)
     else:
         image = source
-    words = word_boxes(image, lang=lang, dpi=dpi)
+        words = word_boxes(image, lang=lang, dpi=None)
     if not words:
         return {}, "ocr-empty"
     return pdf_columns.parse_words(words)

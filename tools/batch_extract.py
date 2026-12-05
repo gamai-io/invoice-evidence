@@ -17,6 +17,7 @@ import argparse
 import csv
 import hashlib
 import json
+import sqlite3
 import subprocess
 import sys
 import time
@@ -86,10 +87,32 @@ def collect(targets: Iterable[str | Path]) -> list[Path]:
     return unique
 
 
+def _display_name(name: str) -> str:
+    """A file name that can be written to a UTF-8 CSV without raising.
+
+    POSIX returns a name that is not valid UTF-8 as lone surrogates (`os.fsdecode`); writing one to a UTF-8 file
+    raises `UnicodeEncodeError: surrogates not allowed`. Before this the batch read every file and then died on
+    the final write, leaving only a CSV header. `errors="replace"` gives a readable stand-in (`?`) for the bytes
+    that cannot be printed; the file is still processed and its SHA-256 still identifies the document.
+    """
+    try:
+        return str(name).encode("utf-8", "replace").decode("utf-8")
+    except (UnicodeError, TypeError):
+        return str(name)
+
+
+def _db_problem(exc: BaseException) -> str:
+    """A readable evidence-database problem for the CSV instead of a traceback that ends the run."""
+    text = str(exc)
+    if "locked" in text.lower() or "busy" in text.lower():
+        return "evidence: database is locked by another process"
+    return "evidence: %s" % text
+
+
 def process_file(path: Path, rules: dict | None = None, lang: str = "bos") -> dict:
     """One file through the existing path: extract_any -> gate -> verdict. No evidence row, no network."""
-    entry: dict[str, Any] = {"file": path.name, "path": str(path), "verdict": "error", "problems": [],
-                             "rule_problems": [], "source": ""}
+    entry: dict[str, Any] = {"file": _display_name(path.name), "path": str(path), "verdict": "error",
+                             "problems": [], "rule_problems": [], "source": ""}
     try:
         raw = path.read_bytes()
     except OSError as exc:
@@ -252,7 +275,12 @@ def _mark_previous_run_duplicates(entries: list[dict]) -> None:
     counters do not overlap.
     """
     for entry in entries:
-        prior = _previous_record(entry)
+        try:
+            prior = _previous_record(entry)
+        except sqlite3.OperationalError as exc:
+            # a locked store must not cost the run its results; the row says why the lookup was skipped
+            entry["problems"].append(_db_problem(exc))
+            continue
         if prior is None:
             continue
         entry["duplicate_of"] = prior["file"]
@@ -261,8 +289,12 @@ def _mark_previous_run_duplicates(entries: list[dict]) -> None:
             entry["problems"].append("duplicate")
 
 
-def _store_evidence(entry: dict) -> None:
-    """Write an evidence row so the CSV row has a token the /verify page can open."""
+def _store_evidence(entry: dict) -> str | None:
+    """Write an evidence row so the CSV row has a token the /verify page can open.
+
+    Returns the database problem when the store was busy (the caller stops trying for the rest of the run, so
+    one 10-second wait does not become ten minutes on a 60-file folder), else None.
+    """
     import evidence  # imported here: a batch run without --store never touches the database
 
     data = entry.get("data") or {}
@@ -288,10 +320,17 @@ def _store_evidence(entry: dict) -> None:
         raw = Path(entry["path"]).read_bytes()
     except OSError as exc:
         entry["problems"].append(f"evidence: cannot re-read file ({exc})")
-        return
-    row = evidence.add("invoice", raw, payload, entry["verdict"], source=entry.get("source") or "")
+        return None
+    try:
+        row = evidence.add("invoice", raw, payload, entry["verdict"], source=entry.get("source") or "")
+    except sqlite3.OperationalError as exc:
+        # LOCK_V1 (2026-12-05): the database is busy for longer than busy_timeout (another batch, a backup).
+        # The document was read and will still reach the CSV; it just has no /verify token this run.
+        problem = _db_problem(exc)
+        return problem
     entry["evidence_id"] = row["id"]
     entry["token"] = row["token"]
+    return None
 
 
 def run(targets: Iterable[str | Path], out_dir: str | Path = "out", rules: dict | None = None,
@@ -305,9 +344,23 @@ def run(targets: Iterable[str | Path], out_dir: str | Path = "out", rules: dict 
     files = collect(targets)
     entries = [process_file(path, rules=rules, lang=lang) for path in files]
     if store:
-        _mark_previous_run_duplicates(entries)
-        for entry in entries:
-            _store_evidence(entry)
+        try:
+            _mark_previous_run_duplicates(entries)
+        except sqlite3.OperationalError as exc:
+            # last line of defence outside the per-file guards: a named problem, never a traceback
+            problem = _db_problem(exc)
+            for entry in entries:
+                if problem not in entry["problems"]:
+                    entry["problems"].append(problem)
+        else:
+            for index, entry in enumerate(entries):
+                blocked = _store_evidence(entry)
+                if blocked:
+                    # the store is busy for longer than busy_timeout: name it on the rows that got no token too
+                    for later in entries[index:]:
+                        if blocked not in later["problems"]:
+                            later["problems"].append(blocked)
+                    break
     # DUPLICATES_V1: the same document twice in a folder is the bookkeeper's most common problem. The group key is
     # (supplier, invoice_no) and falls back to the file hash; the first occurrence stays clean, the rest are marked.
     # A record already matched against a previous run keeps that earlier name: both are true, and the older one is
@@ -323,7 +376,10 @@ def run(targets: Iterable[str | Path], out_dir: str | Path = "out", rules: dict 
     target = Path(out_dir)
     target.mkdir(parents=True, exist_ok=True)
 
-    with (target / "out.csv").open("w", newline="", encoding="utf-8") as handle:
+    # OUTPUT_ENCODING_V1 (2026-12-05): a name that is not valid UTF-8 reaches us as a lone surrogate. The CSV is
+    # opened with errors="backslashreplace" and the JSON files are written with ensure_ascii=True, so a single odd
+    # name can no longer cost the run its out.jsonl and summary.json - both are valid JSON either way.
+    with (target / "out.csv").open("w", newline="", encoding="utf-8", errors="backslashreplace") as handle:
         writer = csv.DictWriter(handle, fieldnames=COLUMNS)
         writer.writeheader()
         for entry in entries:
@@ -331,7 +387,7 @@ def run(targets: Iterable[str | Path], out_dir: str | Path = "out", rules: dict 
 
     with (target / "out.jsonl").open("w", encoding="utf-8") as handle:
         for entry in entries:
-            handle.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
+            handle.write(json.dumps(entry, ensure_ascii=True, sort_keys=True) + "\n")
 
     summary = {
         "files": len(entries),
@@ -349,7 +405,7 @@ def run(targets: Iterable[str | Path], out_dir: str | Path = "out", rules: dict 
         "elapsed_s": elapsed,
         "sha256": {e["file"]: e["sha256"] for e in entries},
     }
-    (target / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False) + "\n",
+    (target / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=True) + "\n",
                                         encoding="utf-8")
     return summary
 

@@ -10,10 +10,12 @@ import csv
 import hashlib
 import importlib.util
 import json
+import os
 import pathlib
+import shutil
+import sqlite3
 import sys
 import tempfile
-import shutil
 import unittest
 from unittest import mock
 
@@ -167,6 +169,68 @@ class BatchOutput(unittest.TestCase):
         saved = json.loads((self.out / "summary.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["files"], 0)
         self.assertEqual(saved["sha256"], {})
+
+
+class BatchRobustness(unittest.TestCase):
+    """OUTPUT_ENCODING_V1 / LOCK_V1: odd file names and a busy store must not cost the run its results."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self.tmp.name)
+        self.files = self.root / "in"
+        self.files.mkdir()
+        self.out = self.root / "out"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_a_file_name_that_is_not_utf8_does_not_lose_the_run(self) -> None:
+        good = self.files / "bad.pdf"
+        good.write_bytes(b"%PDF-1.4\n% not really a pdf")
+        # a name POSIX hands back as lone surrogates: os.rename with bytes creates it
+        os.rename(str(good), str(good).encode().replace(b"bad", b"\xff"))
+        summary = batch_extract.run([str(self.files)], out_dir=str(self.out))
+        self.assertEqual(summary["files"], 1)
+        for name in ("out.csv", "out.jsonl", "summary.json"):
+            self.assertTrue((self.out / name).exists(), f"{name} must be written")
+        entries = [json.loads(line) for line in
+                   (self.out / "out.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(len(entries), 1)
+        self.assertIn(".pdf", entries[0]["file"])
+        self.assertNotIn("\udcff", entries[0]["file"])
+        saved = json.loads((self.out / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["files"], 1)
+        self.assertEqual(len(read_csv(self.out)), 1)
+
+    def test_a_locked_database_is_reported_not_raised(self) -> None:
+        import evidence
+
+        old_db, old_timeout = evidence.DB, evidence.BUSY_TIMEOUT_MS
+        evidence.DB = self.root / "db" / "evidence.sqlite3"
+        evidence.BUSY_TIMEOUT_MS = 250          # keep the test fast; the product default is 10 s
+        holder = None
+        try:
+            evidence.add("invoice", b"seed", {"n": 0}, "verified")     # create schema + WAL
+            (self.files / "locked.pdf").write_bytes(b"%PDF-1.4\n% fake")
+            holder = sqlite3.connect(evidence.DB, isolation_level=None)
+            holder.execute("BEGIN EXCLUSIVE")
+            fields = {"supplier": "MOCK DOO", "invoice_no": "L-1", "date": "2026-12-05", "currency": "BAM",
+                      "items": [], "net_total": 100.0, "vat": 17.0, "total": 117.0}
+            with mock.patch.object(batch_extract.ocr_adapter, "extract_any",
+                                   return_value=(fields, "", "mock")):
+                summary = batch_extract.run([str(self.files)], out_dir=str(self.out), store=True)
+        finally:
+            if holder is not None:
+                holder.execute("ROLLBACK")
+                holder.close()
+            evidence.DB, evidence.BUSY_TIMEOUT_MS = old_db, old_timeout
+        # the run finished and wrote its three files; the lock is a named problem, not a traceback
+        self.assertEqual(summary["files"], 1)
+        for name in ("out.csv", "out.jsonl", "summary.json"):
+            self.assertTrue((self.out / name).exists(), f"{name} must be written despite the lock")
+        entries = [json.loads(line) for line in
+                   (self.out / "out.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertIn("evidence: database is locked by another process", entries[0]["problems"])
 
 
 if __name__ == "__main__":

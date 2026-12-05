@@ -11,6 +11,7 @@ honest answer, and the gate turns `null` into "unverified", not into zero.
 """
 from __future__ import annotations
 
+import contextlib
 import re
 import shutil
 import subprocess
@@ -230,10 +231,14 @@ def extract_any(path: str | Path, lang: str = "bos") -> tuple[dict, str, str]:
         first: tuple[dict, str] | None = None
         why = ""
         try:
-            image, why = rasterise(source_path)
-            if image is not None and image.exists():
-                parsed, text = extract(image, lang=lang)
-                first = (parsed, text)
+            # TMP_CLEANUP_V1 (2026-12-05): the rendered PNG lives in a temp dir that is removed as soon as the
+            # OCR of it is done. Before this, `rasterise` copied the page into `mkdtemp()` and nothing ever
+            # deleted it: one leaked `page-1.png` per scanned file, 1125 dirs / 728 MB on the audit host.
+            with rasterise_temp(source_path) as (image, why_):
+                why = why_
+                if image is not None and image.exists():
+                    parsed, text = extract(image, lang=lang)
+                    first = (parsed, text)
         except OcrUnavailable as exc:                          # keep the reason and try the last route
             why = str(exc)
         if first is not None and _has_totals(first[0]):
@@ -268,25 +273,49 @@ RASTERISERS = (
 )
 
 
-def rasterise(source_path: Path, dpi: int = 200) -> tuple[Path | None, str]:
-    """First page of a PDF as PNG, or (None, reason). Tries both poppler front-ends."""
+def _render_first_page(source_path: Path, out_dir: Path, dpi: int = 200) -> tuple[Path | None, str]:
+    """Render page 1 into `out_dir` with the first poppler front-end that works."""
     tried = []
     for name, argv in RASTERISERS:
         if not shutil.which(name):
             tried.append("%s not installed" % name)
             continue
-        with tempfile.TemporaryDirectory() as tmp:
+        # a fresh subdirectory per attempt, so a half-written page from one tool cannot be mistaken for another's
+        with tempfile.TemporaryDirectory(dir=out_dir) as tmp:
             prefix = Path(tmp) / "page"
             cmd = [part.format(dpi=dpi, src=str(source_path), prefix=str(prefix)) for part in argv]
             done = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
-            if name == "pdftocairo":
-                pages = sorted(Path(tmp).glob("page*.png"))
-            else:
-                pages = sorted(Path(tmp).glob("page*.png"))
+            pages = sorted(Path(tmp).glob("page*.png"))
             if pages and pages[0].stat().st_size > 0:
-                keep = Path(tempfile.mkdtemp()) / pages[0].name
-                keep.write_bytes(pages[0].read_bytes())
+                keep = out_dir / pages[0].name
+                shutil.copyfile(pages[0], keep)
                 return keep, ""
             detail = (done.stderr or done.stdout or "").strip().splitlines()[-1:] or [""]
             tried.append("%s produced no page%s" % (name, (": " + detail[0][:120]) if detail[0] else ""))
     return None, "; ".join(tried) or "no rasteriser available"
+
+
+def rasterise(source_path: Path, dpi: int = 200) -> tuple[Path | None, str]:
+    """First page of a PDF as PNG, or (None, reason). Tries both poppler front-ends.
+
+    The PNG sits in a directory this call created; the caller owns it and must remove `image.parent` when done.
+    Inside the product use `rasterise_temp()`, which does that in a `finally`. Kept as a plain function because
+    tests and one-shot scripts want the path itself.
+    """
+    keep_dir = Path(tempfile.mkdtemp(prefix="gama-page-"))
+    page, why = _render_first_page(source_path, keep_dir, dpi)
+    if page is None:
+        shutil.rmtree(keep_dir, ignore_errors=True)
+        return None, why
+    return page, ""
+
+
+@contextlib.contextmanager
+def rasterise_temp(source_path: Path, dpi: int = 200):
+    """`rasterise` whose temp directory is deleted when the block exits - the leak-free form for extractors."""
+    image, why = rasterise(source_path, dpi)
+    try:
+        yield image, why
+    finally:
+        if image is not None:
+            shutil.rmtree(image.parent, ignore_errors=True)

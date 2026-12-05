@@ -16,10 +16,23 @@ import checks
 
 DB = Path(os.getenv("EVIDENCE_DB", "db/evidence.sqlite3"))
 
+# LOCK_V1 (2026-12-05): two bookkeepers can point a batch at the same `--store` database (or a backup/antivirus
+# can hold a lock for a few seconds). Without a busy timeout the second writer dies with `database is locked`;
+# WAL lets readers (`verify_chain`, `/verify`) keep reading while one writer commits.
+BUSY_TIMEOUT_MS = 10000
+
 
 def _conn() -> sqlite3.Connection:
     DB.parent.mkdir(parents=True, exist_ok=True)
-    c = sqlite3.connect(DB)
+    # isolation_level=None: transactions are explicit, so `add()` can hold BEGIN IMMEDIATE around
+    # (read previous chain + insert) without sqlite3 opening an implicit one at the first SELECT.
+    c = sqlite3.connect(DB, timeout=BUSY_TIMEOUT_MS / 1000.0, isolation_level=None)
+    c.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+    try:
+        c.execute("PRAGMA journal_mode=WAL")
+    except sqlite3.OperationalError:
+        # a read-only or network filesystem keeps its journal mode; the busy timeout still applies
+        pass
     c.execute(
         """CREATE TABLE IF NOT EXISTS evidence (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -41,7 +54,6 @@ def _conn() -> sqlite3.Connection:
         c.execute("ALTER TABLE evidence ADD COLUMN prev_chain TEXT")
     if "chain" not in cols:
         c.execute("ALTER TABLE evidence ADD COLUMN chain TEXT")
-    c.commit()
     return c
 
 
@@ -62,15 +74,29 @@ def add(kind: str, data: bytes, payload: dict[str, Any], verdict: str,
     c = _conn()
     # CHAIN_V1: every record commits to the one before it, so deleting or editing a row in the middle
     # breaks the chain at that id instead of leaving the store looking consistent.
-    prev = c.execute("SELECT chain FROM evidence ORDER BY id DESC LIMIT 1").fetchone()
-    prev_chain = (prev[0] or "") if prev else ""
-    chain = sha256_bytes(("|".join([prev_chain, kind, digest, source or "", body, verdict, token])).encode("utf-8"))
-    cur = c.execute(
-        "INSERT INTO evidence(kind, sha256, source, payload, verdict, token, prev_chain, chain)"
-        " VALUES (?,?,?,?,?,?,?,?)",
-        (kind, digest, source, body, verdict, token, prev_chain, chain),
-    )
-    c.commit()
+    # CHAIN_ATOMIC_V1 (2026-12-05): the previous digest is read and the new row written inside one
+    # BEGIN IMMEDIATE transaction. Before this, two writers both read the same `prev_chain` and both appended
+    # a row pointing at it - the chain forked and `verify_chain` reported the second row as tampered. Under
+    # IMMEDIATE the second writer waits for the first commit (up to busy_timeout) and links to its digest.
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        prev = c.execute("SELECT chain FROM evidence ORDER BY id DESC LIMIT 1").fetchone()
+        prev_chain = (prev[0] or "") if prev else ""
+        chain = sha256_bytes(("|".join([prev_chain, kind, digest, source or "", body, verdict, token])).encode("utf-8"))
+        cur = c.execute(
+            "INSERT INTO evidence(kind, sha256, source, payload, verdict, token, prev_chain, chain)"
+            " VALUES (?,?,?,?,?,?,?,?)",
+            (kind, digest, source, body, verdict, token, prev_chain, chain),
+        )
+        c.execute("COMMIT")
+    except BaseException:
+        try:
+            c.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        raise
+    finally:
+        c.close()
     return {"id": int(cur.lastrowid), "token": token}
 
 

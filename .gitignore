@@ -19,3 +19,7 @@ tenants.json
 .git-credentials
 __pycache__/
 *.pyc
+
+# build artifacts
+*.egg-info/
+build/

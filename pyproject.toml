@@ -37,7 +37,7 @@ floorcopilot = "cli:main"
 
 [project.urls]
 Homepage = "https://gamai.io"
-Repository = "https://github.com/gamai-io/floor-copilot"
+Repository = "https://github.com/gamai-io/invoice-evidence"
 
 # The project is a set of flat modules plus the tools/ namespace; there is no
 # package rename to do, so both are listed explicitly.

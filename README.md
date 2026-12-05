@@ -1,4 +1,4 @@
-[![CI](https://github.com/renatoschust-dot/floor-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/renatoschust-dot/floor-copilot/actions/workflows/ci.yml)
+[![CI](https://github.com/gamai-io/invoice-evidence/actions/workflows/ci.yml/badge.svg)](https://github.com/gamai-io/invoice-evidence/actions/workflows/ci.yml)
 
 > **Live app:** none yet — run it locally (see Quickstart below). The 404 tailscale/pages links were removed on 2026-11-19.
 

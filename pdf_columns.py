@@ -442,12 +442,13 @@ def parse_words(words: list[dict]) -> tuple[dict, str]:
 
 
 def _invoice_no(rows) -> str | None:
-    """The invoice number as printed, or None when the page does not say it unambiguously.
+    """The invoice number as printed, or None when the page does not state one unambiguously.
 
     INVOICE_NO_V1 (2026-12-05): the label and its value must sit on the same row and the value must contain a
-    digit. A generic "broj" is a column header in most item tables ("broj | naziv | EAN"), so the specific
-    labels are tried first. If two rows disagree, the answer is None: a wrong number is worse than no number,
-    because duplicates key on it and a false pair hides a real double payment.
+    digit. A generic "broj" is a column header in most item tables, so specific labels are tried first.
+    INVOICE_NO_V2 (2026-12-05): a 12+ digit run with no separator is a barcode printed on every invoice of that
+    supplier, not a document number; it is refused. Short values are preferred, then long values that carry a
+    separator ("23/300999"), and two different answers still mean None - a wrong key hides a double payment.
     """
     value = r"((?=[A-Z0-9/.-]*\d)[A-Z0-9][A-Z0-9/.-]{3,23})"
     specific = re.compile(
@@ -456,20 +457,36 @@ def _invoice_no(rows) -> str | None:
         re.I,
     )
     generic = re.compile(r"\b(?:Broj|Nr\.?|No\.?|Invoice)\s*[:#]\s*" + value, re.I)
-    # A 12+ digit run with no separator is a barcode or a company id printed on every invoice, not a number that
-    # identifies this document. Keeping it made thirteen different files share one "invoice number".
-    def _plausible(candidate: str) -> bool:
-        # Runs longer than 11 characters with no separator are barcodes or company ids, not document numbers.
-        return len(candidate) <= 11 or not re.fullmatch(r"\d+", candidate)
-    for pattern in (specific, generic):
-        found = {
-            match.group(1)
-            for row in rows
-            if (match := pattern.search(" ".join(word["text"] for word in row))) and _plausible(match.group(1))
-        }
-        if len(found) == 1:
-            return found.pop()
-        if len(found) > 1:
+    # Many local invoices print the number in the title, not behind a label: "RAČUN-OTPREMNICA 211-21".
+    title = re.compile(
+        r"\b(?:ra[cč]un(?:\s*-\s*otpremnica)?|faktura|predra[cč]un|otpremnica|invoice)\b[^\d]{0,12}" + value,
+        re.I,
+    )
+
+    def _class(candidate: str) -> int:
+        # "Račun od 12.05.2022" is a date, not a number
+        if re.fullmatch(r"\d{1,2}[.]\d{1,2}[.]\d{2,4}", candidate):
+            return 9
+        if len(candidate) <= 11 and not re.fullmatch(r"\d{12,}", candidate):
+            return 0                     # a short, ordinary number
+        if re.search(r"[/-]", candidate):
+            return 1                     # long but structured: 23/300999, 512-26
+        return 9                         # a bare long digit run: barcode
+
+    for pattern in (specific, title, generic):
+        candidates: list[tuple[int, int, str]] = []
+        for index, row in enumerate(rows):
+            match = pattern.search(" ".join(word["text"] for word in row))
+            if match:
+                candidates.append((_class(match.group(1)), index, match.group(1)))
+        usable = [(cls, index, text) for cls, index, text in candidates if cls < 9]
+        if not usable:
+            continue
+        best_class = min(cls for cls, _index, _text in usable)
+        values = {text for cls, _index, text in usable if cls == best_class}
+        if len(values) == 1:
+            return values.pop()
+        if len(values) > 1:
             return None
     return None
 

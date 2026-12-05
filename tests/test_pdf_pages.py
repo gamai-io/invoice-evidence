@@ -248,6 +248,15 @@ class InvoiceNumberExtraction(unittest.TestCase):
         import pdf_columns
         self.assertIsNone(pdf_columns._invoice_no(self.rows("Broj racuna: 218981800001")))
 
+    def test_number_printed_in_the_title(self):
+        import pdf_columns
+        self.assertEqual(pdf_columns._invoice_no(self.rows("RACUN-OTPREMNICA 211-21")), "211-21")
+        self.assertEqual(pdf_columns._invoice_no(self.rows("FAKTURA 106/22")), "106/22")
+
+    def test_a_date_after_the_document_word_is_not_a_number(self):
+        import pdf_columns
+        self.assertIsNone(pdf_columns._invoice_no(self.rows("Racun od 12.05.2022")))
+
     def test_two_different_numbers_mean_none(self):
         import pdf_columns
         self.assertIsNone(pdf_columns._invoice_no(self.rows("Faktura br: 82211", "Faktura br: 82212")))

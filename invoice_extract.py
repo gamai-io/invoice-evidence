@@ -75,16 +75,26 @@ def _norm(s: str) -> str:
 
 
 _DATE_LABEL = re.compile(
-    r"(?:datum(?:\s+izdavanja)?|date(?:\s+of\s+issue)?|rechnungsdatum|invoice\s+date)"
-    r"[^0-9]{0,20}(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{2,4})",
+    r"(?:datum(?:\s+izdavanja)?|date(?:\s+(?:of\s+issue|paid))?|rechnungsdatum|invoice\s+date|paid\s+on)"
+    r"[^0-9]{0,40}(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{2,4})",
     re.I,
 )
+_MONTHS = {name: number for number, name in enumerate(
+    ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
+     "november", "december"), start=1)}
+_DATE_WORDS = re.compile(
+    r"(?:datum(?:\s+izdavanja)?|date(?:\s+(?:of\s+issue|paid))?|rechnungsdatum|invoice\s+date|paid\s+on)"
+    r"[^A-Za-z]{0,10}([A-Z][a-z]+)\s+(\d{1,2}),?\s+(\d{4})",
+    re.I,
+)
+_OD_RANGE = re.compile(r"\bod\s+(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{2,4})\s+do\b", re.I)
 
 
 def _date_from_text(text: Any) -> str:
     """One labelled date as YYYY-MM-DD, or "" when the page prints none or several different ones."""
+    blob = str(text or "")
     found = set()
-    for match in _DATE_LABEL.finditer(str(text or "")):
+    for match in _DATE_LABEL.finditer(blob):
         day, month, year = match.group(1), match.group(2), match.group(3)
         if len(year) == 2:
             year = "20" + year
@@ -92,7 +102,26 @@ def _date_from_text(text: Any) -> str:
             found.add(datetime.date(int(year), int(month), int(day)).isoformat())
         except ValueError:
             continue
+    for match in _DATE_WORDS.finditer(blob):
+        month = _MONTHS.get(match.group(1).lower())
+        if month:
+            try:
+                found.add(datetime.date(int(match.group(3)), month, int(match.group(2))).isoformat())
+            except ValueError:
+                continue
+    if not found:
+        # "Od 21.01.2023 do 21.02.2023" is a validity range whose start is the issue date on a proforma
+        match = _OD_RANGE.search(blob)
+        if match:
+            day, month, year = match.group(1), match.group(2), match.group(3)
+            if len(year) == 2:
+                year = "20" + year
+            try:
+                found.add(datetime.date(int(year), int(month), int(day)).isoformat())
+            except ValueError:
+                pass
     return found.pop() if len(found) == 1 else ""
+
 
 def supplier_check(name: Any) -> dict[str, Any]:
     """Is this supplier in master data? Returns {'status': ok|unknown|unchecked, ...}."""

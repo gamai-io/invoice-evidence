@@ -223,12 +223,13 @@ A folder of PDFs in, one CSV a bookkeeper can open plus the record that backs it
 
 ```bash
 python3 tools/batch_extract.py /root/work/invoices_real --out out/batch --store
-# 60 files: 44 verified, 16 unverified, 15 without a totals block, 0 errors, 0 in the store, 581s
+# 60 files: 44 verified, 16 unverified, 15 without a totals block, 0 errors, 45 with items (39 reconciled), 225s
 ```
 
 Numbers move with the host: the same corpus produced 42 verified while three OCR runs shared the CPU, and a
 tesseract timeout is now `unverified` with `ocr: timed out` rather than `error`, because a busy machine is not a
-broken document.
+broken document. On a quiet 8-vCPU host the run takes 225 s; the extra minute over the text-only pass is the
+layout rebuild that gives scanned invoices their line items.
 
 Every file goes through the offline reader (`ocr_adapter.extract_any()`: the PDF's own text layer first, plain
 text second, OCR of the page last, and a targeted totals pass for scans) and then the unchanged

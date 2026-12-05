@@ -4,15 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gamai-invoice-evidence"
-version = "0.8.1"
+version = "0.8.2"
 description = "Evidence-gated invoice intake: read a PDF, prove the arithmetic, refuse what does not reconcile"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "Apache-2.0" }
+license = { text = "MIT" }
 authors = [{ name = "GAMA TRADE", email = "renato@gamatrade.ba" }]
 keywords = ["invoice", "ocr", "vat", "evidence", "bookkeeping"]
 classifiers = [
   "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
   "Operating System :: POSIX :: Linux",
   "Topic :: Office/Business :: Financial :: Accounting",
 ]

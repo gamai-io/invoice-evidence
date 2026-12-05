@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.2 — 2026-12-05
+
+- **The licence is MIT everywhere.** `pyproject.toml` said Apache-2.0 while `LICENSE` and the README said MIT; the
+  metadata now agrees with the file, and the classifier is explicit.
+- **The accuracy table says what it measures.** 82.4 % of 148 fields as shipped, 85.8 % only when the direction is
+  known per document; the supplier column is 75 % as shipped and 100 % with `company.json` + `--direction`.
+- **The scan number has a caveat.** Nine of sixteen scanned files verify, but eight of those are proformas; one is a
+  real invoice. That is the honest state, not "scans work".
+
 ## 0.8.1 — 2026-12-05
 
 - **The package is `gamai-invoice-evidence`**, matching the repository name. Nothing else changes: the command is

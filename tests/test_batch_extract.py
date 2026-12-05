@@ -386,3 +386,10 @@ class BookableFlag(unittest.TestCase):
         entry = {"file": "a.pdf", "verdict": "unverified",
                  "data": {"doc_type": "invoice", "net_total": "10", "vat": "0", "total": "10"}}
         self.assertEqual(batch_extract.csv_rows(entry)[0]["bookable"], "no")
+
+
+class ProformaNotBookable(unittest.TestCase):
+    def test_proforma_is_not_bookable(self):
+        entry = {"file": "a.pdf", "verdict": "verified",
+                 "data": {"doc_type": "proforma", "net_total": "100", "vat": "17", "total": "117"}}
+        self.assertEqual(batch_extract.csv_rows(entry)[0]["bookable"], "no")

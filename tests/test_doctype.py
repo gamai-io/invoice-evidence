@@ -73,3 +73,22 @@ class AccountingPrintouts(unittest.TestCase):
 
     def test_card_slip_is_still_a_receipt(self):
         self.assertEqual(doctype.classify({"raw_text": "Kartica Visa, slip"})["type"], "receipt")
+
+
+class Proforma(unittest.TestCase):
+    """A proforma precedes the invoice; posting it double-counts the purchase."""
+
+    def test_predracun_is_a_proforma(self):
+        self.assertEqual(doctype.classify({"raw_text": "PREDRACUN 121/22"})["type"], "proforma")
+
+    def test_pfaktura_is_a_proforma(self):
+        self.assertEqual(doctype.classify({"raw_text": "PFaktura 214"})["type"], "proforma")
+
+    def test_english_proforma(self):
+        self.assertEqual(doctype.classify({"raw_text": "Proforma Invoice 079112"})["type"], "proforma")
+
+    def test_gate_names_it(self):
+        data, problems = invoice_extract.gate({"raw_text": "PREDRACUN 121/22", "supplier": "X",
+                                               "net_total": "100.00", "vat": "17.00", "total": "117.00"})
+        self.assertEqual(data["doc_type"], "proforma")
+        self.assertFalse(any("not an invoice" in p for p in problems))

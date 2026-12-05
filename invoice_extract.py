@@ -474,7 +474,7 @@ def gate(data: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     # between a bookkeeper trusting the refusal list and ignoring it.
     data["doc_type"] = _kind["type"]
     data["doc_type_confidence"] = _kind["confidence"]
-    if _kind["type"] in ("delivery_note", "offer", "statement", "receipt") and not _had_totals:
+    if _kind["type"] in ("delivery_note", "offer", "proforma", "statement", "receipt") and not _had_totals:
         problems.append("not an invoice (%s): no totals block expected" % _kind["type"])
 
     if totals_only:

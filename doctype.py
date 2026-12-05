@@ -16,8 +16,10 @@ from typing import Any, Mapping
 # Order matters: a delivery note often prints "faktura" in its header ("prema fakturi br..."),
 # so the more specific document wins when several keywords appear.
 PATTERNS: tuple[tuple[str, str], ...] = (
+    # A proforma is not an invoice and must never be posted: it is the offer that precedes the real document.
+    ("proforma", r"\b(predra[cč]un|pfaktur\w*|proform\w*|pro-?forma)\w*"),
     ("delivery_note", r"\b(otpremnic|dostavnic|delivery\s*note|lieferschein|werschein|robni\s*list)\w*"),
-    ("offer", r"\b(ponud|predra[cč]un|angebot|quotation|offer\s*(no|nr)|proforma)\w*"),
+    ("offer", r"\b(ponud|angebot|quotation|offer\s*(no|nr))\w*"),
     ("statement", r"\b(analiti[cč]ka\s*kartica|kartica\s*po\s*partneru|izvod|uplatnic|payment\s*slip|"
                   r"kontoauszug|statement\s*of\s*account|ledger)\w*"),
     ("receipt", r"\b(platna\s*kartica|kartica\s*(visa|mastercard)|card\s*(slip|receipt)|"

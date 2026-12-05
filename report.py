@@ -387,7 +387,7 @@ def _prepare(entries: Iterable[Mapping[str, Any]], month: str, meta: Mapping[str
         kind = str(_field(entry, "doc_type") or "")
         # A record written before doc_type existed carries ""; it is treated as an invoice so old months keep
         # their totals, while a named non-invoice is always kept out.
-        bookable = (verdict == "verified" and kind not in ("offer", "delivery_note", "statement", "receipt")
+        bookable = (verdict == "verified" and kind not in ("offer", "proforma", "delivery_note", "statement", "receipt")
                     and "duplicate" not in tags and not no_totals)
         if bookable:
             bucket = totals[currency]

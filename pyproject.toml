@@ -43,10 +43,32 @@ Repository = "https://github.com/gamai-io/floor-copilot"
 # package rename to do, so both are listed explicitly.
 [tool.setuptools]
 py-modules = [
-  "app", "checks", "cli", "doctype", "evidence", "export", "inspect_part",
-  "invoice_extract", "mail_intake", "meta_adapter", "ocr_adapter", "ocr_alt", "ocr_columns",
-  "pdf_columns", "pdf_items", "pdf_scan", "preprocess", "qr", "report",
-  "supplier_rules", "timestamp", "totals_ocr", "vision_totals", "xml_export",
+  "app",
+  "checks",
+  "cli",
+  "company",
+  "doctype",
+  "evidence",
+  "export",
+  "inspect_part",
+  "invoice_extract",
+  "mail_intake",
+  "meta_adapter",
+  "ocr_adapter",
+  "ocr_alt",
+  "ocr_columns",
+  "ocr_layout",
+  "pdf_columns",
+  "pdf_items",
+  "pdf_scan",
+  "preprocess",
+  "qr",
+  "report",
+  "supplier_rules",
+  "timestamp",
+  "totals_ocr",
+  "vision_totals",
+  "xml_export",
 ]
 packages = ["tools", "web"]
 

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import meta_adapter
+import config
 import evidence
 import checks
 import doctype
@@ -519,9 +520,10 @@ def record(image: bytes, data: dict[str, Any], problems: list[str], source: str,
     computed = data.pop("_computed", {})
     verdict, rule_problems = supplier_rules.verdict(data, problems, rules)
     evidence_verdict = "verified" if (not problems and len(rule_problems) == 0) else "unverified"
-    ev = evidence.add("invoice", image, {"extracted": data, "problems": problems,
-                                         "rule_problems": rule_problems, "computed": computed},
-                       evidence_verdict, source=source)
+    # TOKEN_EXPIRY_V1: the token is a credential on paper; it gets an expiry when the store supports it.
+    ev = config.add_evidence("invoice", image, {"extracted": data, "problems": problems,
+                                                "rule_problems": rule_problems, "computed": computed},
+                             evidence_verdict, source=source)
     data["evidence_id"] = ev["id"]
     data["evidence_key"] = ev["token"]
     data["verdict"] = evidence_verdict

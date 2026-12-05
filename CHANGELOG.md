@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.8.3 — 2026-12-05
+
+- **The API is closed by default.** With no `FLOOR_API_KEY` (or `GAMA_API_KEY`) configured, every
+  `/api/*` route answers 503 with a clear message instead of serving an open API. With a key,
+  `X-API-Key` and `Authorization: Bearer` are accepted; a missing or wrong key is 401. `/health` and
+  `/verify` stay public.
+- **Tokens expire.** New records carry `token_expires_at` in the payload (`FLOOR_TOKEN_DAYS`, default
+  365); that is the access-token lifetime and is deliberately separate from `evidence.expires_at`,
+  which is the legal retention date (~10 years) and would otherwise keep every token alive for a
+  decade. `/verify` and its JSON twin return 410 Gone for an expired token and show nothing from the
+  record. Rows written before the marker existed keep working and fall back to the record expiry.
+- **The token is no longer printed.** The `/verify` footer shows `token …abcd`; the JSON response
+  does not contain the token. The QR on the paper still carries it, as before.
+- **No caching.** `/verify` and `/verify/{token}.json` send `Cache-Control: no-store`,
+  `Pragma: no-cache`, `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`.
+- **Per-IP rate limit** on `/api/*`: 30 requests/minute by default (`FLOOR_RATE_LIMIT`, 0 disables),
+  429 with `Retry-After`.
+- **Docker binds loopback.** The container serves `127.0.0.1:8017`; publishing it is an explicit
+  override with TLS and a reverse proxy, documented in the Dockerfile and README.
+- **World-readable evidence database is reported at startup** (`chmod 600` hint), without changing
+  a file that `evidence.py` owns.
+
 ## 0.8.2 — 2026-12-05
 
 - **The licence is MIT everywhere.** `pyproject.toml` said Apache-2.0 while `LICENSE` and the README said MIT; the

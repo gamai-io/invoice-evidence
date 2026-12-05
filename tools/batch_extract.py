@@ -31,6 +31,7 @@ if str(ROOT) not in sys.path:                    # works from `python3 tools/bat
 import checks
 import invoice_extract
 import ocr_adapter
+import ocr_layout
 import pdf_items
 import supplier_rules
 
@@ -132,6 +133,11 @@ def process_file(path: Path, rules: dict | None = None, lang: str = "bos") -> di
                   "items_reconcile": True, "items_confidence": "high"}
     else:
         parsed = pdf_items.extract(path, net_total=data.get("net_total"), text=_text or "")
+        if not parsed.get("items") and str(entry.get("source") or "").startswith("ocr"):
+            # a scan's flat OCR text has no columns; rebuild them from the word boxes and try once more
+            layout = ocr_layout.layout_text(path)
+            if layout.strip():
+                parsed = pdf_items.extract(path, net_total=data.get("net_total"), text=layout)
     entry.update({
         "verdict": verdict,
         "problems": problems,

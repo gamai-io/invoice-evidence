@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import datetime
 import re
 from decimal import Decimal, ROUND_HALF_UP
 from difflib import SequenceMatcher
@@ -71,6 +72,27 @@ def known_suppliers() -> list[str]:
 def _norm(s: str) -> str:
     return " ".join((s or "").lower().replace("d.o.o.", "doo").replace("d.d.", "dd").split())
 
+
+
+_DATE_LABEL = re.compile(
+    r"(?:datum(?:\s+izdavanja)?|date(?:\s+of\s+issue)?|rechnungsdatum|invoice\s+date)"
+    r"[^0-9]{0,20}(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{2,4})",
+    re.I,
+)
+
+
+def _date_from_text(text: Any) -> str:
+    """One labelled date as YYYY-MM-DD, or "" when the page prints none or several different ones."""
+    found = set()
+    for match in _DATE_LABEL.finditer(str(text or "")):
+        day, month, year = match.group(1), match.group(2), match.group(3)
+        if len(year) == 2:
+            year = "20" + year
+        try:
+            found.add(datetime.date(int(year), int(month), int(day)).isoformat())
+        except ValueError:
+            continue
+    return found.pop() if len(found) == 1 else ""
 
 def supplier_check(name: Any) -> dict[str, Any]:
     """Is this supplier in master data? Returns {'status': ok|unknown|unchecked, ...}."""
@@ -300,6 +322,15 @@ def gate(data: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     # indistinguishable from a document that printed 0.00.
     _kind = doctype.classify(data)
     _had_totals = doctype.has_totals(data)
+
+    # DATE_FALLBACK_V1 (2026-12-05): a scan often yields the totals but not the date, and a missing date pushed
+    # otherwise perfect invoices to "unverified". Only a labelled date is taken, and only when the page prints one
+    # distinct value; anything else stays missing instead of being guessed.
+    if not data.get("date"):
+        _found = _date_from_text(_iban_text(data))
+        if _found:
+            data["date"] = _found
+            data["date_source"] = "text"
 
     # PRINTED_RATE_V1 (2026-12-04): resolve the document's own rate before anything is derived from it. 17% is
     # the fallback for a document that prints no rate, not a rule imposed on a document that prints another one.

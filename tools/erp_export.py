@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Export the accounting system's purchase invoices to a CSV the matcher can read.
 
-The books already hold the numbers a bookkeeper trusts: supplier, date, net, VAT and
-total per invoice. This is the only truth in the building that did not come out of our
+The books already hold the numbers a bookkeeper trusts: the other party, date, net, VAT
+and total per invoice. In this ERP the 211 accounts are customers (kupdob) and the 43
+accounts are suppliers (DUBAVLJACI); both are joined so the name is never blank. This is the only truth in the building that did not come out of our
 own parser, which is why it is worth comparing with.
 
     python3 tools/erp_export.py --from 2026-01-01 --to 2026-12-31 --out erp2026.csv
@@ -43,15 +44,16 @@ QUERY = """
 SELECT k.idbroj,
        CONVERT(varchar(10), k.datfakt, 120) AS datum,
        LTRIM(RTRIM(k.konto)) AS konto,
-       LTRIM(RTRIM(ISNULL(d.NAZIV, ''))) AS dobavljac,
+       LTRIM(RTRIM(COALESCE(NULLIF(LTRIM(RTRIM(REPLACE(REPLACE(d.NAZIV, CHAR(13), ' '), CHAR(10), ' '))), ''), LTRIM(RTRIM(REPLACE(REPLACE(k2.naziv, CHAR(13), ' '), CHAR(10), ' '))), ''))) AS dobavljac,
        CAST(SUM(s.kol * s.fakcij) AS DECIMAL(18,2)) AS neto,
        MAX(CASE WHEN ISNUMERIC(LTRIM(RTRIM(s.porez))) = 1
                 THEN CAST(LTRIM(RTRIM(s.porez)) AS DECIMAL(9,4)) ELSE NULL END) AS stopa
 FROM kalk k
 JOIN kustavke s ON s.idbroj = k.idbroj
 LEFT JOIN DUBAVLJACI d ON LTRIM(RTRIM(d.KONTO)) = LTRIM(RTRIM(k.konto))
+LEFT JOIN kupdob k2 ON LTRIM(RTRIM(k2.konto)) = LTRIM(RTRIM(k.konto))
 WHERE k.datfakt >= %s AND k.datfakt < %s
-GROUP BY k.idbroj, k.datfakt, k.konto, d.NAZIV
+GROUP BY k.idbroj, k.datfakt, k.konto, d.NAZIV, k2.naziv
 HAVING SUM(s.kol * s.fakcij) > 0
 ORDER BY k.datfakt, k.idbroj
 """

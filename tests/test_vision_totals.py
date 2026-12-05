@@ -169,6 +169,14 @@ class ReadFailures(unittest.TestCase):
         self.assertEqual(result["reason"], "invalid json")
         self.assertIsNone(result["total"])
 
+    def test_http_error_is_reported_not_raised(self):
+        def refuse(url, payload, timeout):
+            raise urllib.error.HTTPError(url, 500, "aborted", {}, None)
+
+        result = vision_totals.read(self.pdf, _post=refuse)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "ollama http 500")
+
     def test_empty_response(self):
         result = vision_totals.read(self.pdf, _post=lambda *a: _reply(""))
         self.assertFalse(result["ok"])

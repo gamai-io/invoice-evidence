@@ -73,6 +73,10 @@ _CURRENCY = {"KM": "BAM", "BAM": "BAM", "EUR": "EUR", "EURO": "EUR", "€": "EUR
 _FIELDS = ("net", "vat", "total", "rate", "currency")
 
 
+_TOKEN_DE = re.compile(r"^\d{1,3}(?:\.\d{3})*(?:,\d{1,3})?$|^\d+(?:,\d{1,3})?$")
+_TOKEN_EN = re.compile(r"^\d{1,3}(?:,\d{3})*(?:\.\d{1,3})?$|^\d+(?:\.\d{1,3})?$")
+
+
 def parse_number(text) -> float | None:
     """A printed amount as a float, or None.
 
@@ -80,6 +84,11 @@ def parse_number(text) -> float | None:
     (space, NBSP or narrow NBSP). `None` for anything that is not a number - "n/a", "", "-", "$" alone. A single
     separator with exactly three digits behind it is a thousands separator (`1.234` -> 1234.0), which is the only
     reading that makes sense for money; every other single separator is a decimal point.
+
+    MALFORMED_SEPARATORS_V1 (2026-12-05): a token whose groups do not fit either convention is None, never a
+    number. Measured reason: qwen2.5vl read `33,250.00` off a GAMA invoice as `33,250,00` - digits right,
+    convention mixed - and the lenient parser turned it into 3.325.000,00, a hundred times the real total. A
+    wrong number that looks plausible feeds the gate; refusing it cannot.
     """
     if text is None or isinstance(text, bool):
         return None
@@ -100,15 +109,21 @@ def parse_number(text) -> float | None:
     # keep digits and separators only: "1.234,56 KM", "EUR 1665.30", "17 %" all survive
     cleaned = re.sub(r"[^0-9,.'\u00a0\u202f ]", "", raw)
     cleaned = cleaned.replace("\u00a0", "").replace("\u202f", "").replace("'", "").replace(" ", "")
+    cleaned = cleaned.strip(".,' ")       # the period of "MwSt." and a dangling separator are not part of a number
     if not re.search(r"\d", cleaned):
         return None
     commas, dots = cleaned.count(","), cleaned.count(".")
     if commas and dots:
+        # the last separator is the decimal one; the other must group in threes or the token is not money
         decimal_sep = "," if cleaned.rfind(",") > cleaned.rfind(".") else "."
+        if not (_TOKEN_DE if decimal_sep == "," else _TOKEN_EN).match(cleaned):
+            return None
         thousands_sep = "." if decimal_sep == "," else ","
         cleaned = cleaned.replace(thousands_sep, "").replace(decimal_sep, ".")
     elif commas or dots:
         sep = "," if commas else "."
+        if not (_TOKEN_DE if sep == "," else _TOKEN_EN).match(cleaned):
+            return None
         parts = cleaned.split(sep)
         if len(parts) > 2 or len(parts[-1]) == 3:
             # "1.234.567" and "1,234" are thousands groups, not decimals
@@ -283,7 +298,7 @@ def ask(image_path: str | Path, model: str = DEFAULT_MODEL, url: str = DEFAULT_U
         timeout: float = DEFAULT_TIMEOUT_S, _post=_post_json) -> tuple[str, str]:
     """Send the PNG to Ollama and return `(response_text, error)`; exactly one of the two is non-empty."""
     encoded = base64.b64encode(Path(image_path).read_bytes()).decode("ascii")
-    options = {"temperature": 0, "num_predict": 200, "top_p": 0.1}
+    options = {"temperature": 0, "num_predict": 64, "top_p": 0.1}
     # NUM_THREAD_V1: Ollama defaults to a fraction of the cores for CPU inference; a whole batch of scans is
     # bound by the vision encoder, so the thread count is worth exposing. Unset = Ollama's own default.
     threads = os.environ.get("VLM_NUM_THREAD")
@@ -293,6 +308,8 @@ def ask(image_path: str | Path, model: str = DEFAULT_MODEL, url: str = DEFAULT_U
                "options": options}
     try:
         reply = _post(url, payload, timeout)
+    except urllib.error.HTTPError as exc:
+        return "", "ollama http %s" % exc.code
     except urllib.error.URLError as exc:
         reason = getattr(exc, "reason", exc)
         if "timed out" in str(reason).lower() or "timeout" in str(reason).lower():

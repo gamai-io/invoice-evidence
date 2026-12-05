@@ -44,6 +44,7 @@ Repository = "https://github.com/gamai-io/invoice-evidence"
 # package rename to do, so both are listed explicitly.
 [tool.setuptools]
 py-modules = [
+  "archive",
   "app",
   "checks",
   "cli",

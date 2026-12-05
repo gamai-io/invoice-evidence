@@ -29,3 +29,18 @@ jobs:
           assert r.status_code == 200 and r.json()["ok"] is True, r.text
           print("health ok")
           PY
+
+  package:
+    # The image is what a pilot runs; a Dockerfile that no longer builds is a broken product,
+    # and running the CLI inside it is the only check that the package data is complete.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build the image
+        run: docker build -t floor-copilot:ci .
+      - name: The CLI reads a fixture invoice inside the image
+        run: |
+          docker run --rm -v "$PWD/tests/fixtures:/in:ro" floor-copilot:ci \
+            sh -c 'floorcopilot --version && floorcopilot batch /in --out /tmp/out --pdf &&
+                   test -f /tmp/out/out.csv && grep -q verified /tmp/out/out.csv &&
+                   test -f /tmp/out/summary.json && echo "package ok"'

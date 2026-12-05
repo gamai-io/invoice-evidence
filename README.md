@@ -165,6 +165,25 @@ saved, the message body is ignored, links are never opened, and **nothing is eve
 named after their SHA-256, so the same delivery twice cannot become two records, and the batch then sees one
 folder. The password comes from the environment because `argv` is visible in `ps`.
 
+
+## Measured field accuracy (2026-12-05)
+
+`verified` proves the arithmetic, not the transcription. Twenty real invoices were typed by hand from the printed
+page (independent of this code) and compared field by field with `tools/field_accuracy.py`:
+
+| field | accuracy | note |
+|---|---|---|
+| total / net | 88 % | a missing totals block is not counted as a match |
+| VAT | 94 % | 0 % on an export invoice is an amount, not a missing value |
+| currency | 85 % | |
+| date | 75 % | the missing ones are scans with no date in the text |
+| invoice number | 82 % | read from a label or from the title ("RAČUN-OTPREMNICA 211-21") |
+| supplier | 40 % | the weak one: a purchase invoice prints us as prominently as the seller |
+| doc_type | 30 % | mostly a definition: this tool calls a proforma an `offer`, the typist called it an invoice |
+
+Overall 71.6 % of 148 fields. Reproduce with `python3 tools/field_accuracy.py --truth <file> --batch <out>`; the
+truth file is not shipped, because a sample typed from the parser's own output would prove nothing.
+
 ## Privacy
 
 The public repo and samples contain no customer names, internal hosts, credentials or

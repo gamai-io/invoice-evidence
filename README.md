@@ -150,6 +150,21 @@ tests/               evidence-gate tests (no model)
 tools/batch_extract.py  folder of PDFs → CSV + JSONL + summary, through the offline reader
 ```
 
+
+## Mail intake (2026-12-05)
+
+Invoices arrive by email, so the tool can read them from one IMAP folder:
+
+```bash
+FLOOR_MAIL_PASSWORD=... floorcopilot mail --host imap.gmail.com --user fakture@firma.ba \
+    --out inbox --allow-from dobavljac.ba --then-batch --batch-out out/mail
+```
+
+The folder is opened **read-only** (nothing is marked read), only PDF/PNG/JPEG attachments up to 10 MB are
+saved, the message body is ignored, links are never opened, and **nothing is ever answered**. Saved files are
+named after their SHA-256, so the same delivery twice cannot become two records, and the batch then sees one
+folder. The password comes from the environment because `argv` is visible in `ps`.
+
 ## Privacy
 
 The public repo and samples contain no customer names, internal hosts, credentials or

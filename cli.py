@@ -4,6 +4,7 @@
     floorcopilot report out/batch --pdf
     floorcopilot xml    out/batch
     floorcopilot qr     --token <token>
+    floorcopilot mail   --host imap.example.com --user fakture@example.com
     floorcopilot stamp  --file invoice.pdf --verify
 
 Each subcommand is the same code the tools/ scripts run; this only gives them one
@@ -39,6 +40,12 @@ def _qr(argv: list[str]) -> int:
     return qr_link.main(argv)
 
 
+def _mail(argv: list[str]) -> int:
+    from tools import mail_poll
+
+    return mail_poll.main(argv)
+
+
 def _stamp(argv: list[str]) -> int:
     from tools import stamp
 
@@ -58,6 +65,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("report", "monthly HTML and PDF report for the bookkeeper"),
         ("xml", "export a batch result as XML"),
         ("qr", "QR code that opens the /verify page for one token"),
+        ("mail", "read invoice attachments from one IMAP folder (read-only, never replies)"),
         ("stamp", "RFC 3161 timestamp for a file, optionally verified with openssl"),
     ):
         parser = sub.add_parser(name, help=help_text)
@@ -85,6 +93,7 @@ def main(argv: list[str] | None = None) -> int:
         "report": _report,
         "xml": _xml,
         "qr": _qr,
+        "mail": _mail,
         "stamp": _stamp,
     }[args.command](rest)
 

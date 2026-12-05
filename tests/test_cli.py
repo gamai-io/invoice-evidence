@@ -36,7 +36,7 @@ class Cli(unittest.TestCase):
     def test_every_subcommand_has_a_handler(self):
         import cli
         parser = cli.build_parser()
-        for name in ("batch", "report", "xml", "qr", "mail", "stamp"):
+        for name in ("batch", "report", "xml", "qr", "mail", "stamp", "accuracy", "erp-export", "erp-match"):
             parsed = parser.parse_args([name, "x"])
             self.assertEqual(parsed.command, name)
             self.assertEqual(parsed.args, ["x"])

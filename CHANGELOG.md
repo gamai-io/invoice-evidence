@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.8.0 — 2026-12-05
+
+- **`bookable`** answers a different question than `verified`: may this row be posted? On the 60-document corpus 44
+  rows reconcile but only 10 are bookable — the rest are proformas, delivery notes and duplicates that would
+  double-count. The monthly report sums only bookable rows and says so, and `/verify` no longer prints `0.00` for a
+  record that read nothing.
+- **Direction**: `--direction incoming|outgoing` plus `company.json` separates the seller from the buyer. On the
+  twenty hand-typed invoices the supplier field goes from 40 % to 100 %, and field accuracy from 76.4 % to 85.8 %.
+- **A proforma is its own document type**, not an offer and not an invoice; `doc_type` accuracy 30 → 65 %.
+- **Invoice numbers**: read from a label or from the title, barcodes and dates refused, two different numbers
+  mean None. 35 → 82 %.
+- **Dates**: 'Datum izdavanja' with the value in a column, 'Date paid August 19, 2026' and a proforma's
+  'Od … do …' are read; 75 → 85 %.
+- **Every page is read** (a totals block on page 2 used to verify with numbers computed from page 1), the
+  identity search is bounded (107 s → 0.43 s on an 11k-word page), and the evidence chain is atomic under eight
+  writers (WAL + BEGIN IMMEDIATE). Rasterising no longer leaks /tmp, odd file names no longer kill a run, and a
+  foreign SQLite lock is reported instead of raised.
+- **Mail intake** (`floorcopilot mail`): one IMAP folder, read-only, attachments only, SHA-256 names, never replies.
+- **Field accuracy tooling** (`tools/field_accuracy.py`) and **ERP comparison** (`tools/erp_export.py`,
+  `tools/erp_match.py`): our output against the accounting books, invoice by invoice.
+- **A pilot runbook** and `--pdf` on the batch command the runbook promised.
+
 ## 0.7.0 — 2026-12-05
 
 - **Installable package and one command.** `pip install 'gamai-floor-copilot[api]'` now puts `floorcopilot` on the

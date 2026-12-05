@@ -6,6 +6,8 @@
     floorcopilot qr     --token <token>
     floorcopilot mail   --host imap.example.com --user fakture@example.com
     floorcopilot stamp  --file invoice.pdf --verify
+    floorcopilot accuracy --truth truth.csv --batch out/batch
+    floorcopilot erp-match --batch out/batch --erp erp2026.csv
 
 Each subcommand is the same code the tools/ scripts run; this only gives them one
 name to type and one `--help` to read. Nothing is reimplemented here.
@@ -46,6 +48,24 @@ def _mail(argv: list[str]) -> int:
     return mail_poll.main(argv)
 
 
+def _erp_export(argv: list[str]) -> int:
+    from tools import erp_export
+
+    return erp_export.main(argv)
+
+
+def _erp_match(argv: list[str]) -> int:
+    from tools import erp_match
+
+    return erp_match.main(argv)
+
+
+def _accuracy(argv: list[str]) -> int:
+    from tools import field_accuracy
+
+    return field_accuracy.main(argv)
+
+
 def _stamp(argv: list[str]) -> int:
     from tools import stamp
 
@@ -67,6 +87,9 @@ def build_parser() -> argparse.ArgumentParser:
         ("qr", "QR code that opens the /verify page for one token"),
         ("mail", "read invoice attachments from one IMAP folder (read-only, never replies)"),
         ("stamp", "RFC 3161 timestamp for a file, optionally verified with openssl"),
+        ("accuracy", "compare a batch result with a hand-typed truth file, field by field"),
+        ("erp-export", "export purchase/sales invoices from the accounting database to CSV"),
+        ("erp-match", "match a batch result against that CSV, invoice by invoice"),
     ):
         parser = sub.add_parser(name, help=help_text)
         parser.add_argument("args", nargs=argparse.REMAINDER, help="arguments for the subcommand")
@@ -95,6 +118,9 @@ def main(argv: list[str] | None = None) -> int:
         "qr": _qr,
         "mail": _mail,
         "stamp": _stamp,
+        "accuracy": _accuracy,
+        "erp-export": _erp_export,
+        "erp-match": _erp_match,
     }[args.command](rest)
 
 

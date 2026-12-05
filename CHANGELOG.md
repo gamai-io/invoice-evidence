@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1 — 2026-12-05
+
+- **The package is `gamai-invoice-evidence`**, matching the repository name. Nothing else changes: the command is
+  still `floorcopilot`, the modules are the same, and the import names are unchanged. Renamed before the first
+  PyPI release because after that the name is permanent.
+
 ## 0.8.0 — 2026-12-05
 
 - **`bookable`** answers a different question than `verified`: may this row be posted? On the 60-document corpus 44

@@ -11,7 +11,7 @@ Za onoga ko vodi pilot. Nijedan korak ne traži moju prisutnost.
 ## 1. Instalacija (jednom)
 
 ```bash
-pip install 'gamai-floor-copilot[api]'
+pip install 'gamai-invoice-evidence[api]'
 # ili
 docker build -t floor-copilot .
 ```

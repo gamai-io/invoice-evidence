@@ -103,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
         from importlib.metadata import version
 
         try:
-            print(version("gamai-floor-copilot"))
+            print(version("gamai-invoice-evidence"))
         except Exception:  # noqa: BLE001 - running from a source tree
             print("0.7.0")
         return 0

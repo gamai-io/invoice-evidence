@@ -1,0 +1,713 @@
+{
+  "configuration": {
+    "lang": "bos",
+    "rules": null
+  },
+  "corpus": "/root/work/invoices_real",
+  "files": [
+    {
+      "name": "att01_faktura_211_21_-_TSL_ULJE_391_.pdf",
+      "net": 60.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "dd33c5e9bac8ebeebc13d1e293cd9cc003a28bb2310fe526a467b6d177bd3d79",
+      "source": "pdf-columns",
+      "total": 70.2,
+      "vat": 10.2,
+      "verdict": "verified"
+    },
+    {
+      "name": "att02_Faktura-82211_303_.pdf",
+      "net": 46.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "fdb3f528434d59b7359ad7d271efdfbe0dde79fef3ac18b26db3493bf38b753d",
+      "source": "pdf-columns",
+      "total": 53.82,
+      "vat": 7.82,
+      "verdict": "verified"
+    },
+    {
+      "name": "att03_OTPREMNICA_METALHOLAND_01.12_106_.pdf",
+      "net": null,
+      "problems_sorted": [
+        "no items and incomplete totals"
+      ],
+      "rate": null,
+      "sha256": "09876ff166ef0daf3f9b8d34dddfaa7d63c74116c1de1732e53fd6f3cfe6e087",
+      "source": "ocr",
+      "total": null,
+      "vat": null,
+      "verdict": "unverified"
+    },
+    {
+      "name": "att04_otpremnica_790_.pdf",
+      "net": null,
+      "problems_sorted": [
+        "no items and incomplete totals"
+      ],
+      "rate": null,
+      "sha256": "896c98d9e7431618aba628a6a7a5dca9f597eb7e209913f5e52d2dd0e72c9a56",
+      "source": "ocr",
+      "total": null,
+      "vat": null,
+      "verdict": "unverified"
+    },
+    {
+      "name": "att05_otpremnica_802_.pdf",
+      "net": null,
+      "problems_sorted": [
+        "no items and incomplete totals"
+      ],
+      "rate": null,
+      "sha256": "bb696e748f3a981c9c2d9524a5252b6efe383e66d49c57781843ecb9f71b1d99",
+      "source": "ocr",
+      "total": null,
+      "vat": null,
+      "verdict": "unverified"
+    },
+    {
+      "name": "att07_pfaktura_214_.pdf",
+      "net": 791.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "aa981759b65591d78bf6794ed7a9fd9135092fd24c6af640ebbe1544b32fb9c0",
+      "source": "pdf-columns",
+      "total": 925.47,
+      "vat": 134.47,
+      "verdict": "verified"
+    },
+    {
+      "name": "att08_pfaktura_222_.pdf",
+      "net": 234.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "ceb62cbf962ec81f705f3423f8dd311a6b409205c569ac30d0201abb69c1901c",
+      "source": "pdf-columns",
+      "total": 273.78,
+      "vat": 39.78,
+      "verdict": "verified"
+    },
+    {
+      "name": "att09_pfaktura_377_.pdf",
+      "net": 255.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "6e1e1969632c292a591541805a20f0c21ef6e9158c3612a4c8b859412a922680",
+      "source": "pdf-columns",
+      "total": 298.35,
+      "vat": 43.35,
+      "verdict": "verified"
+    },
+    {
+      "name": "att10_pfaktura_409_.pdf",
+      "net": 810.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "82251bd3bbe3c45345b355a7e4d0239a20c2457e405567df62f5d94755a45084",
+      "source": "pdf-columns",
+      "total": 947.7,
+      "vat": 137.7,
+      "verdict": "verified"
+    },
+    {
+      "name": "att11_pfaktura_433_.pdf",
+      "net": 147.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "4c32829cb3c9fa6514e3079005b63bace30423ae73f578d71ce87fde391a7bb3",
+      "source": "pdf-columns",
+      "total": 171.99,
+      "vat": 24.99,
+      "verdict": "verified"
+    },
+    {
+      "name": "att12_pfaktura_493_.pdf",
+      "net": 780.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "fb4e0ed80d80bf5d2e3757cfa6e69e18d9c744637e62bf40f1ea1a62f956ed91",
+      "source": "pdf-columns",
+      "total": 912.6,
+      "vat": 132.6,
+      "verdict": "verified"
+    },
+    {
+      "name": "att13_pfaktura_495_.pdf",
+      "net": 2280.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "13ca20665b5bd251f6e3393ca88a776cf156e859c03b7dcf00863696246e75c3",
+      "source": "pdf-columns",
+      "total": 2667.6,
+      "vat": 387.6,
+      "verdict": "verified"
+    },
+    {
+      "name": "att14_pfaktura_789_.pdf",
+      "net": 1300.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "c90f2de79e29c0f050dc1947e9ff9157d482755c1fb0eeb53627724edb180955",
+      "source": "pdf-columns",
+      "total": 1521.0,
+      "vat": 221.0,
+      "verdict": "verified"
+    },
+    {
+      "name": "att15_pfaktura_809_.pdf",
+      "net": 9400.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "8a870ff83da01f7330b0d9b35993e8da08df36408ab978a873c1344ff4ac3259",
+      "source": "pdf-columns",
+      "total": 10998.0,
+      "vat": 1598.0,
+      "verdict": "verified"
+    },
+    {
+      "name": "att16_pfaktura_810_.pdf",
+      "net": 1547.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "69541093090eacc66711313320df7a5d134cf1245353ca5e1d6cf18d0a1265ba",
+      "source": "pdf-columns",
+      "total": 1809.99,
+      "vat": 262.99,
+      "verdict": "verified"
+    },
+    {
+      "name": "att17_pfaktura_839_.pdf",
+      "net": 13450.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "71ed7032eb1f2be65863724c2022d875e37a1d742449d8926b8c2955f8f92dba",
+      "source": "pdf-columns",
+      "total": 15736.5,
+      "vat": 2286.5,
+      "verdict": "verified"
+    },
+    {
+      "name": "att18_pfaktura_840_.pdf",
+      "net": 180.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "311101aa0e214b20bc81f6ac3908dc5273af4dc1bb3e7d8a26d77ef1d52136dd",
+      "source": "pdf-columns",
+      "total": 210.6,
+      "vat": 30.6,
+      "verdict": "verified"
+    },
+    {
+      "name": "att19_PREDRACUN_121_.pdf",
+      "net": 165.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "f2216cc41fcabd80b68b76500ba9c083390d2548c0e6b25eb16c43b7c61b07ac",
+      "source": "pdf-columns",
+      "total": 193.05,
+      "vat": 28.05,
+      "verdict": "verified"
+    },
+    {
+      "name": "att20_predracun_77_.pdf",
+      "net": 230.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "2e26143bc4613f514ef4067851c3093331b2f2f6cf118066b91ac5988ad3bde5",
+      "source": "pdf-columns",
+      "total": 269.1,
+      "vat": 39.1,
+      "verdict": "verified"
+    },
+    {
+      "name": "att21_racun_dusa_filteri_621_.pdf",
+      "net": 126.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "93c45927f1765dd555eccec234c7a279419922fa92f60e64d68544ef3cb1bdd6",
+      "source": "pdf-columns",
+      "total": 147.42,
+      "vat": 21.42,
+      "verdict": "verified"
+    },
+    {
+      "name": "att22_racun_inea_622_.pdf",
+      "net": 334.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "e289301c1cf95ce087f6987a4cc784bbd16d281060497bd003d32bb036adaa29",
+      "source": "pdf-columns",
+      "total": 390.78,
+      "vat": 56.78,
+      "verdict": "verified"
+    },
+    {
+      "name": "att23_racun_48_.pdf",
+      "net": 955.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "12826aed8fbfcc65e87424c3550d921b544d7e10ff4f64fb54519f7e8fd416c7",
+      "source": "pdf-columns",
+      "total": 1117.35,
+      "vat": 162.35,
+      "verdict": "verified"
+    },
+    {
+      "name": "auto001_KOMPANJON.pdf",
+      "net": 2500.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "35a0a36ac1a178483848791b20d04c2306b472a947e26639eae89ca28fdc56f4",
+      "source": "pdf-columns",
+      "total": 2925.0,
+      "vat": 425.0,
+      "verdict": "verified"
+    },
+    {
+      "name": "auto002_plan_2.pdf",
+      "net": 720.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "df15b3edcff58882b3d059d205928f8989930b4e5ae98a82d5a96540e9673489",
+      "source": "pdf-columns",
+      "total": 842.4,
+      "vat": 122.4,
+      "verdict": "verified"
+    },
+    {
+      "name": "auto003_racun_1_-_standard.pdf",
+      "net": 2600.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "a1393c8366ae87d484bf8a62a5dd27bce60e47f1cccd5700b9a2e8cd2889640b",
+      "source": "pdf-columns",
+      "total": 3042.0,
+      "vat": 442.0,
+      "verdict": "verified"
+    },
+    {
+      "name": "auto004_racun_2_-_standard.pdf",
+      "net": 1300.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "2778bdcd8426d2503c045fdbb271a7c15aa47d4fe9350db33c74362ac9b53902",
+      "source": "pdf-columns",
+      "total": 1521.0,
+      "vat": 221.0,
+      "verdict": "verified"
+    },
+    {
+      "name": "auto005_af.pdf",
+      "net": null,
+      "problems_sorted": [
+        "no items and incomplete totals"
+      ],
+      "rate": null,
+      "sha256": "28ee42263a533c12bf02dfe122a826b9e937b313985fd067b6f2f58c0e60adc2",
+      "source": "ocr-scan",
+      "total": null,
+      "vat": null,
+      "verdict": "unverified"
+    },
+    {
+      "name": "auto006_eden.pdf",
+      "net": null,
+      "problems_sorted": [
+        "no items and incomplete totals"
+      ],
+      "rate": null,
+      "sha256": "2c6e514d5c3cb31470dbed54f4df451ead74741482d57afc061c464f085820d0",
+      "source": "ocr-scan",
+      "total": null,
+      "vat": null,
+      "verdict": "unverified"
+    },
+    {
+      "name": "auto007_Scan-strana-2.pdf",
+      "net": null,
+      "problems_sorted": [
+        "no items and incomplete totals"
+      ],
+      "rate": null,
+      "sha256": "eb29a73ba4d37739ec14194fd4f2958d378c56686161330a6cfbb27ce1c17bbc",
+      "source": "ocr-scan",
+      "total": null,
+      "vat": null,
+      "verdict": "unverified"
+    },
+    {
+      "name": "auto008_Scan-strana-4.pdf",
+      "net": null,
+      "problems_sorted": [
+        "no items and incomplete totals"
+      ],
+      "rate": null,
+      "sha256": "2e0134af5847652e42f981a8915c64fe081b5be476f4f47922b146353a225d9c",
+      "source": "ocr-scan",
+      "total": null,
+      "vat": null,
+      "verdict": "unverified"
+    },
+    {
+      "name": "auto009_Scan.pdf",
+      "net": null,
+      "problems_sorted": [
+        "no items and incomplete totals"
+      ],
+      "rate": null,
+      "sha256": "2d2057c287481bb350e0aeaf52d743850c188010a2c4708883bb5d662e59a4c2",
+      "source": "ocr-scan",
+      "total": null,
+      "vat": null,
+      "verdict": "unverified"
+    },
+    {
+      "name": "auto010_12.pdf",
+      "net": 33250.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "63e8890fea5d676e3deb272d92f9f249c8043655813084a2dc6583f585bd9008",
+      "source": "ocr-scan",
+      "total": 38902.5,
+      "vat": 5652.5,
+      "verdict": "verified"
+    },
+    {
+      "name": "auto011_33333.pdf",
+      "net": null,
+      "problems_sorted": [
+        "no items and incomplete totals"
+      ],
+      "rate": null,
+      "sha256": "d292e27125016809e73f8fd4736030c945f55318b14ba79b7ebb3cc0b00dd361",
+      "source": "ocr-scan",
+      "total": null,
+      "vat": null,
+      "verdict": "unverified"
+    },
+    {
+      "name": "auto012_45.pdf",
+      "net": null,
+      "problems_sorted": [
+        "no items and incomplete totals"
+      ],
+      "rate": null,
+      "sha256": "8b93ddc3139421954cbcee589dd2d2adbc7df478d1e6e111db458eb4330169ee",
+      "source": "ocr-scan",
+      "total": null,
+      "vat": null,
+      "verdict": "unverified"
+    },
+    {
+      "name": "auto013_Remote_Desktop_Redirected_Printer_Doc_1_.pdf",
+      "net": 2961.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "16693ab1ab3ee390362127bab7bd7e5f1eaebdc44860c16b577126b34c5c2e4c",
+      "source": "pdf-columns",
+      "total": 3464.37,
+      "vat": 503.37,
+      "verdict": "verified"
+    },
+    {
+      "name": "auto014_Remote_Desktop_Redirected_Printer_Doc_2_.pdf",
+      "net": 2961.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "f44caa3716a815789607cb3ee9f43aa4f6385d891ef83418de07f295e742dbb5",
+      "source": "pdf-columns",
+      "total": 3464.37,
+      "vat": 503.37,
+      "verdict": "verified"
+    },
+    {
+      "name": "auto015_Remote_Desktop_Redirected_Printer_Doc_3_.pdf",
+      "net": 635.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "74726cb4f9323e04f4a185580f865206eae40cb6bd047f5e0012cc96be6a9510",
+      "source": "pdf-columns",
+      "total": 742.95,
+      "vat": 107.95,
+      "verdict": "verified"
+    },
+    {
+      "name": "auto016_Remote_Desktop_Redirected_Printer_Doc_4_.pdf",
+      "net": 210.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "3fdb01184c8adc6f427170c05ae0adc450cacf237e2a83d528dbdb6cff95bee9",
+      "source": "pdf-columns",
+      "total": 245.7,
+      "vat": 35.7,
+      "verdict": "verified"
+    },
+    {
+      "name": "auto017_Remote_Desktop_Redirected_Printer_Doc_5_.pdf",
+      "net": null,
+      "problems_sorted": [
+        "no items and incomplete totals"
+      ],
+      "rate": null,
+      "sha256": "669c54e2671810636a255c4e3bde0ef293c7808b25d84173257fd9fa4787669d",
+      "source": "ocr",
+      "total": null,
+      "vat": null,
+      "verdict": "unverified"
+    },
+    {
+      "name": "auto018_Remote_Desktop_Redirected_Printer_Doc_6_.pdf",
+      "net": null,
+      "problems_sorted": [
+        "no items and incomplete totals"
+      ],
+      "rate": null,
+      "sha256": "28b4e58cb281f8aea2ce37942810ec092e3cda2c72ed97ec6084f3c5089cbde3",
+      "source": "ocr",
+      "total": null,
+      "vat": null,
+      "verdict": "unverified"
+    },
+    {
+      "name": "auto019_Remote_Desktop_Redirected_Printer_Doc.pdf",
+      "net": 422.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "58ddf085cd50539e13161c9b8b9bfa7d7a8ea4749beb0865beeb4dafe9e2b26e",
+      "source": "pdf-columns",
+      "total": 493.74,
+      "vat": 71.74,
+      "verdict": "verified"
+    },
+    {
+      "name": "auto020_e.pdf",
+      "net": 700.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "8de6f6f32223e5ef51d63b223d3b60c2683da3bf8f294228594e0fd3196f53fe",
+      "source": "pdf-columns",
+      "total": 819.0,
+      "vat": 119.0,
+      "verdict": "verified"
+    },
+    {
+      "name": "auto021_OLX_predracun_za_24-01.2023.pdf",
+      "net": 50.43,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "9c96f8194af9532d34b3de7a769dc08b435a2e4048451cdbb261841b3883558e",
+      "source": "pdf-columns",
+      "total": 59.0,
+      "vat": 8.57,
+      "verdict": "verified"
+    },
+    {
+      "name": "auto022_Receipt-2438-2264.pdf",
+      "net": 0.0,
+      "problems_sorted": [
+        "no items and incomplete totals",
+        "total 120.00 != 0.00"
+      ],
+      "rate": 0.17,
+      "sha256": "e40cb808de10706ab154f1d37151f1c1b9da3359e7a1ee6a19222ad0cdd2be81",
+      "source": "ocr",
+      "total": 120.0,
+      "vat": 0.0,
+      "verdict": "unverified"
+    },
+    {
+      "name": "auto023_RE_079112.pdf",
+      "net": 1665.3,
+      "problems_sorted": [],
+      "rate": 0.0,
+      "sha256": "c88412f577a4b90bac3a04258b8eb4a06236b1f999be6a67e9538ea6cc8b235e",
+      "source": "ocr-scan",
+      "total": 1665.3,
+      "vat": 0.0,
+      "verdict": "verified"
+    },
+    {
+      "name": "auto024_RE_96353.pdf",
+      "net": 2435.03,
+      "problems_sorted": [],
+      "rate": 0.0,
+      "sha256": "01255676f7f884e168249c51e187a4d10678bffe9785a2998b879d88a10063fe",
+      "source": "ocr-scan",
+      "total": 2435.03,
+      "vat": 0.0,
+      "verdict": "verified"
+    },
+    {
+      "name": "auto025_RE_96354.pdf",
+      "net": 2723.5,
+      "problems_sorted": [],
+      "rate": 0.0,
+      "sha256": "c8288925eee974e6280466f6bbd5d34df7f1c258636aa44df1034aa9743f84f8",
+      "source": "ocr-scan",
+      "total": 2723.5,
+      "vat": 0.0,
+      "verdict": "verified"
+    },
+    {
+      "name": "auto026_RE_96355.pdf",
+      "net": 331.5,
+      "problems_sorted": [],
+      "rate": 0.0,
+      "sha256": "1fe93183c477a730b6daf76ce2ed6ede2bea9ff9e237e3fe50a0f5733158812f",
+      "source": "ocr-scan",
+      "total": 331.5,
+      "vat": 0.0,
+      "verdict": "verified"
+    },
+    {
+      "name": "gama01_racun_1_-_standard.pdf",
+      "net": 2600.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "a1393c8366ae87d484bf8a62a5dd27bce60e47f1cccd5700b9a2e8cd2889640b",
+      "source": "pdf-columns",
+      "total": 3042.0,
+      "vat": 442.0,
+      "verdict": "verified"
+    },
+    {
+      "name": "gama02_racun_2_-_standard.pdf",
+      "net": 1300.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "2778bdcd8426d2503c045fdbb271a7c15aa47d4fe9350db33c74362ac9b53902",
+      "source": "pdf-columns",
+      "total": 1521.0,
+      "vat": 221.0,
+      "verdict": "verified"
+    },
+    {
+      "name": "gama03_racun_11.04.pdf",
+      "net": 65000.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "a35a52c437922da5e2b7c984feef420e1f9d3a68aa22eabf8f90c79d2548582e",
+      "source": "pdf-columns",
+      "total": 76050.0,
+      "vat": 11050.0,
+      "verdict": "verified"
+    },
+    {
+      "name": "gama04_RE_079112.pdf",
+      "net": 1665.3,
+      "problems_sorted": [],
+      "rate": 0.0,
+      "sha256": "c88412f577a4b90bac3a04258b8eb4a06236b1f999be6a67e9538ea6cc8b235e",
+      "source": "ocr-scan",
+      "total": 1665.3,
+      "vat": 0.0,
+      "verdict": "verified"
+    },
+    {
+      "name": "gama05_RE_96353.pdf",
+      "net": 2435.03,
+      "problems_sorted": [],
+      "rate": 0.0,
+      "sha256": "01255676f7f884e168249c51e187a4d10678bffe9785a2998b879d88a10063fe",
+      "source": "ocr-scan",
+      "total": 2435.03,
+      "vat": 0.0,
+      "verdict": "verified"
+    },
+    {
+      "name": "gama06_RE_96354.pdf",
+      "net": null,
+      "problems_sorted": [
+        "TimeoutExpired: Command '['tesseract', '/tmp/tmp7hnll0vz/page-1.png', 'stdout', '-l', 'bos', '--psm', '6']' timed out after 120 seconds"
+      ],
+      "rate": null,
+      "sha256": "c8288925eee974e6280466f6bbd5d34df7f1c258636aa44df1034aa9743f84f8",
+      "source": "error",
+      "total": null,
+      "vat": null,
+      "verdict": "error"
+    },
+    {
+      "name": "gama07_RE_96355.pdf",
+      "net": null,
+      "problems_sorted": [
+        "TimeoutExpired: Command '['tesseract', '/tmp/tmpa5ybmfxy/page-1.png', 'stdout', '-l', 'bos', '--psm', '6']' timed out after 120 seconds"
+      ],
+      "rate": null,
+      "sha256": "1fe93183c477a730b6daf76ce2ed6ede2bea9ff9e237e3fe50a0f5733158812f",
+      "source": "error",
+      "total": null,
+      "vat": null,
+      "verdict": "error"
+    },
+    {
+      "name": "gama08_prijevod_racuna_carina.pdf",
+      "net": null,
+      "problems_sorted": [
+        "TimeoutExpired: Command '['tesseract', '/tmp/tmp_4ldy0q_/page-1.png', 'stdout', '-l', 'bos', '--psm', '6']' timed out after 120 seconds"
+      ],
+      "rate": null,
+      "sha256": "c122aafbdd063cb60aa736805a88cdceb29d954335a7e6832e3308bec4d0ef58",
+      "source": "error",
+      "total": null,
+      "vat": null,
+      "verdict": "error"
+    },
+    {
+      "name": "gama09_otpremnica-aktiv-bh.pdf",
+      "net": null,
+      "problems_sorted": [
+        "TimeoutExpired: Command '['tesseract', '/tmp/tmpjcs36uzs/page-1.png', 'stdout', '-l', 'bos', '--psm', '6']' timed out after 120 seconds"
+      ],
+      "rate": null,
+      "sha256": "b6d835a1d773a87d56b8d4492806b1d228035c48bd1b4c58007cfff67ae8e2bf",
+      "source": "error",
+      "total": null,
+      "vat": null,
+      "verdict": "error"
+    },
+    {
+      "name": "gama10_pfakturapobjeda.pdf",
+      "net": null,
+      "problems_sorted": [
+        "TimeoutExpired: Command '['tesseract', '/tmp/tmp_5wc644a/page-1.png', 'stdout', '-l', 'bos', '--psm', '6']' timed out after 120 seconds"
+      ],
+      "rate": null,
+      "sha256": "fee1282e434845f364403eb361870c31f163741e760d49c6e744b21134c9dc18",
+      "source": "error",
+      "total": null,
+      "vat": null,
+      "verdict": "error"
+    },
+    {
+      "name": "srv01_racun-512-26.pdf",
+      "net": 260.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "4c43c442675d6d702c60c10073df77297dcfe1dce66a251df585015350432b43",
+      "source": "pdf-columns",
+      "total": 304.2,
+      "vat": 44.2,
+      "verdict": "verified"
+    },
+    {
+      "name": "srv_racun-512-26.pdf",
+      "net": 260.0,
+      "problems_sorted": [],
+      "rate": 0.17,
+      "sha256": "4c43c442675d6d702c60c10073df77297dcfe1dce66a251df585015350432b43",
+      "source": "pdf-columns",
+      "total": 304.2,
+      "vat": 44.2,
+      "verdict": "verified"
+    }
+  ],
+  "generated": "2026-12-04T22:51:30Z",
+  "totals": {
+    "errors": 5,
+    "no_totals": 12,
+    "unverified": 13,
+    "verified": 42
+  }
+}

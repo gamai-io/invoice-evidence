@@ -1,0 +1,55 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gamai-floor-copilot"
+version = "0.7.0"
+description = "Evidence-gated invoice intake: read a PDF, prove the arithmetic, refuse what does not reconcile"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "GAMA TRADE", email = "renato@gamatrade.ba" }]
+keywords = ["invoice", "ocr", "vat", "evidence", "bookkeeping"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: POSIX :: Linux",
+  "Topic :: Office/Business :: Financial :: Accounting",
+]
+# The command-line path only needs these three: the report is a PDF, the QR needs
+# an encoder and an image library. Everything else is an extra.
+dependencies = [
+  "reportlab>=5.0.1",
+  "qrcode>=8.2",
+  "pillow>=13.0.0",
+  # meta_adapter imports httpx at module level (the vision path), and the batch
+  # path imports meta_adapter; making that lazy is a separate change.
+  "httpx>=0.28",
+]
+
+[project.optional-dependencies]
+api = ["fastapi>=0.162", "uvicorn[standard]>=0.54", "httpx>=0.28", "python-multipart>=0.0.33"]
+ocr = ["numpy>=2.4"]
+alt = ["rapidocr-onnxruntime>=1.4"]
+
+[project.scripts]
+floorcopilot = "cli:main"
+
+[project.urls]
+Homepage = "https://gamai.io"
+Repository = "https://github.com/gamai-io/floor-copilot"
+
+# The project is a set of flat modules plus the tools/ namespace; there is no
+# package rename to do, so both are listed explicitly.
+[tool.setuptools]
+py-modules = [
+  "app", "checks", "cli", "doctype", "evidence", "export", "inspect_part",
+  "invoice_extract", "meta_adapter", "ocr_adapter", "ocr_alt", "ocr_columns",
+  "pdf_columns", "pdf_items", "pdf_scan", "preprocess", "qr", "report",
+  "supplier_rules", "timestamp", "totals_ocr", "vision_totals", "xml_export",
+]
+packages = ["tools", "web"]
+
+[tool.setuptools.package-data]
+web = ["*.html"]
+"*" = ["supplier_rules.json"]

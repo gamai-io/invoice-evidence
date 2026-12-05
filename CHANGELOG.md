@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0 — 2026-12-05
+
+- **Installable package and one command.** `pip install 'gamai-floor-copilot[api]'` now puts `floorcopilot` on the
+  PATH with `batch`, `report`, `xml`, `qr` and `stamp`; before this the tool only ran from a checkout, which meant
+  nobody outside this machine could start a pilot. The container installs the same way and carries poppler and
+  tesseract-bos, because an image without them refuses every scan.
+- **A pilot runbook** (`docs/PILOT.md`): what to send, the exact command, how to read `verified` / `unverified` /
+  `error`, and what "less than 60% solved means no subscription" looks like in the output.
+
 ## 0.6.2 — 2026-12-04
 
 - **Scanned totals block** (`totals_ocr.py`, new): finds the totals *labels* on a scan, re-reads the strip of

@@ -179,9 +179,9 @@ page (independent of this code) and compared field by field with `tools/field_ac
 | date | 75 % | the missing ones are scans with no date in the text |
 | invoice number | 82 % | read from a label or from the title ("RAČUN-OTPREMNICA 211-21") |
 | supplier | 40 % | the weak one: a purchase invoice prints us as prominently as the seller |
-| doc_type | 30 % | mostly a definition: this tool calls a proforma an `offer`, the typist called it an invoice |
+| doc_type | 65 % | a proforma is its own type here; the remaining misses are the export invoices |
 
-Overall 71.6 % of 148 fields. Reproduce with `python3 tools/field_accuracy.py --truth <file> --batch <out>`; the
+Overall 76.4 % of 148 fields. Reproduce with `python3 tools/field_accuracy.py --truth <file> --batch <out>`; the
 truth file is not shipped, because a sample typed from the parser's own output would prove nothing.
 
 ## Privacy

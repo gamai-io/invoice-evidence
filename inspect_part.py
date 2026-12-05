@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 import meta_adapter
+import config
 import evidence
 
 PROMPT = "Segment the part and any visible damage (cracks, rust, deformation). Return masks and labels."
@@ -22,6 +23,7 @@ def inspect(image: bytes) -> dict[str, Any]:
     except Exception:
         text = "no evidence"
     verdict = "verified" if masks else "unverified"
-    ev = evidence.add("inspection", image, {"masks": masks, "report": text}, verdict, source=seg["via"])
+    ev = config.add_evidence("inspection", image, {"masks": masks, "report": text}, verdict,
+                             source=seg["via"])
     return {"evidence_id": ev["id"], "evidence_key": ev["token"], "verdict": verdict,
             "masks": len(masks), "report": text, "via": seg["via"]}

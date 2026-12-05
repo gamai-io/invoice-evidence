@@ -113,6 +113,9 @@ class UploadSniffing(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self._old = os.environ.get("EVIDENCE_DB")
         os.environ["EVIDENCE_DB"] = str(pathlib.Path(self._tmp.name) / "e.sqlite3")
+        # The API is closed by default now; give these two upload tests a key of their own.
+        self._old_key = os.environ.get("FLOOR_API_KEY")
+        os.environ["FLOOR_API_KEY"] = "test-key"
         import evidence
         self._old_db = evidence.DB
         evidence.DB = pathlib.Path(os.environ["EVIDENCE_DB"])
@@ -125,13 +128,18 @@ class UploadSniffing(unittest.TestCase):
             os.environ.pop("EVIDENCE_DB", None)
         else:
             os.environ["EVIDENCE_DB"] = self._old
+        if self._old_key is None:
+            os.environ.pop("FLOOR_API_KEY", None)
+        else:
+            os.environ["FLOOR_API_KEY"] = self._old_key
         self._tmp.cleanup()
 
     def test_random_bytes_are_refused(self):
         from fastapi.testclient import TestClient
         import app
         client = TestClient(app.app)
-        response = client.post("/api/invoice", files={"file": ("x.bin", b"not a document at all", "application/octet-stream")})
+        response = client.post("/api/invoice", headers={"X-API-Key": "test-key"},
+                               files={"file": ("x.bin", b"not a document at all", "application/octet-stream")})
         self.assertEqual(response.status_code, 400)
         self.assertIn("unsupported", response.json()["error"].lower())
 
@@ -146,7 +154,8 @@ class UploadSniffing(unittest.TestCase):
         png = (b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
         client = TestClient(app.app)
         with mock.patch.object(app.invoice_extract, "extract", side_effect=refuse):
-            response = client.post("/api/invoice", files={"file": ("x.png", png, "image/png")})
+            response = client.post("/api/invoice", headers={"X-API-Key": "test-key"},
+                                   files={"file": ("x.png", png, "image/png")})
         # the type check passed, so the request reached the extractor and stopped at the missing model
         self.assertNotEqual(response.status_code, 400)
         self.assertEqual(response.status_code, 503)

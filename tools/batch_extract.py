@@ -329,7 +329,9 @@ def _store_evidence(entry: dict) -> str | None:
         entry["problems"].append(f"evidence: cannot re-read file ({exc})")
         return None
     try:
-        row = evidence.add("invoice", raw, payload, entry["verdict"], source=entry.get("source") or "")
+        import config  # TOKEN_EXPIRY_V1: same expiry as the API path, when the store supports it
+        row = config.add_evidence("invoice", raw, payload, entry["verdict"],
+                                  source=entry.get("source") or "")
     except sqlite3.OperationalError as exc:
         # LOCK_V1 (2026-12-05): the database is busy for longer than busy_timeout (another batch, a backup).
         # The document was read and will still reach the CSV; it just has no /verify token this run.

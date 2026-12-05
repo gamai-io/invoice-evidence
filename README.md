@@ -129,12 +129,23 @@ photo ─► FastAPI ─► meta_adapter.vision ─► invoice_extract
 
 Upload cap is 10 MB. Model/network errors return 502, never a fake `verified`.
 
+Every `/api/*` route requires an API key. Set `FLOOR_API_KEY` (or `GAMA_API_KEY`) before
+starting the service and send `X-API-Key: <key>` or `Authorization: Bearer <key>`; without a
+configured key the routes answer **503** instead of serving an open API. `/health` and
+`/verify` stay public. `/api/*` is also limited to 30 requests per minute per IP
+(`FLOOR_RATE_LIMIT`), returning 429 with `Retry-After`.
+
 ## Not implemented (so we do not claim it)
 
 - Operator Q&A over stock/prices — designed, not built.
 - PDF input — photos only.
 - Field-level bounding boxes / OCR confidence.
-- Auth, multi-tenant storage, production rate limits.
+- Multi-tenant storage.
+- A shared/distributed rate limit: the limiter is in-memory, per process (fine for one worker,
+  not for a fleet behind a load balancer).
+- TLS: terminate it in a reverse proxy; the token in the `/verify` URL must not travel over plain
+  HTTP outside localhost.
+- Encrypted storage at rest and backup automation.
 
 ## Repo layout
 
@@ -215,9 +226,19 @@ MIT — see `LICENSE`.
 
 ## Production hardening
 
-- `/api/invoice` and `/api/inspect` accept an optional `X-API-Key` gate. Set
-  `FLOOR_API_KEY` in the deployment to require it (the public demo can stay open only
-  while it is intentionally unset).
+- `/api/*` requires `FLOOR_API_KEY` (or `GAMA_API_KEY`) and fails closed with 503 when no key is
+  configured. Send `X-API-Key` or `Authorization: Bearer`. Wrong or missing keys get 401.
+- `/api/*` allows 30 requests per minute per IP (`FLOOR_RATE_LIMIT`; `0` disables), 429 with
+  `Retry-After` when exceeded.
+- Docker binds `127.0.0.1:8017` inside the container. `-p 8017:8017` does not reach it; that is
+  deliberate. To publish the API, override the command with `--host 0.0.0.0` **and** put TLS plus
+  an authenticating reverse proxy in front, with `FLOOR_API_KEY` set and a volume for `/app/db`.
+- Token links expire (`FLOOR_TOKEN_DAYS`, default 365). `/verify` returns 410 for an expired token
+  and never prints the full token; the QR on the paper still carries it.
+- `/verify` and its JSON twin send `Cache-Control: no-store`, `Pragma: no-cache`,
+  `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`.
+- At startup the app warns when `EVIDENCE_DB` is group/world-readable. It holds plaintext tokens:
+  `chmod 600` the file and `chmod 700` its directory.
 - Uploads are read in 1 MiB chunks and rejected as soon as they cross the 10 MiB limit,
   so an oversized body is never buffered whole before the check.
 - Error responses return only the exception class. Set `FLOOR_DEBUG=1` to include a

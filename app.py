@@ -1,6 +1,7 @@
 """gamAI Floor Copilot — minimal HTTP API + single page UI."""
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 import hmac
 import html
@@ -8,32 +9,87 @@ import logging
 import os
 import re
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 
 import inspect_part
 import invoice_extract
 import evidence
 import meta_adapter
+import config
+
+DEBUG = os.getenv("FLOOR_DEBUG", "") == "1"
+log = logging.getLogger("floor-copilot")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # The evidence store is created by evidence.py; this process only reports a world-readable file
+    # instead of silently serving plaintext tokens from a 0644 database.
+    warning = config.db_permissions_warning(evidence.DB)
+    if warning:
+        log.warning("%s", warning)
+    yield
+
 
 # fastapi 0.162 turns on its own telemetry by default and calls opentelemetry's get_logger() with
 # positional arguments that the installed opentelemetry-api no longer accepts; the health check then
 # fails on an import path this app never uses. Telemetry stays off until the versions are pinned together.
-app = FastAPI(title="gamAI Floor Copilot", telemetry={"logs": False})
+app = FastAPI(title="gamAI Floor Copilot", telemetry={"logs": False}, lifespan=lifespan)
 WEB = Path(__file__).parent / "web"
 MAX_UPLOAD = 10 * 1024 * 1024
 # Only what the pipeline can actually read. A 10 MB blob of anything else reaches the vision model
 # and comes back as a confusing model error instead of "this is not a document".
 MAGIC = ((b"%PDF-", "PDF"), (b"\x89PNG\r\n\x1a\n", "PNG"), (b"\xff\xd8\xff", "JPEG"))
-API_KEY = os.getenv("FLOOR_API_KEY", "").strip()
-DEBUG = os.getenv("FLOOR_DEBUG", "") == "1"
-log = logging.getLogger("floor-copilot")
 
 
-def require_api_key(x_api_key: str | None = Header(default=None)) -> None:
-    """Optional bearer gate: enforced only when FLOOR_API_KEY is set."""
-    if API_KEY and not hmac.compare_digest(x_api_key or "", API_KEY):
-        raise HTTPException(status_code=401, detail="unauthorized")
+def require_api_key(x_api_key: str | None = Header(default=None),
+                    authorization: str | None = Header(default=None)) -> None:
+    """Fail closed on /api/*: no configured key is a configuration error, not "open by default".
+
+    Accepts `X-API-Key: <key>` or `Authorization: Bearer <key>`. A missing or wrong key is 401; a
+    server with no key at all is 503, because the operator has to set one before traffic is served.
+    """
+    expected = config.api_key()
+    if not expected:
+        raise HTTPException(
+            status_code=503,
+            detail="API key is not configured: set FLOOR_API_KEY (or GAMA_API_KEY) before serving /api/*. "
+                   "/health stays public.",
+        )
+    supplied = (x_api_key or "").strip()
+    if not supplied and authorization:
+        scheme, _, value = authorization.partition(" ")
+        if scheme.lower() == "bearer":
+            supplied = value.strip()
+    if not supplied or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="unauthorized",
+                            headers={"WWW-Authenticate": "Bearer"})
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    """Per-IP limit on /api/* plus no-store/nosniff on the token-bearing /verify responses."""
+    path = request.url.path
+    if path.startswith("/api/"):
+        client_ip = request.client.host if request.client else ""
+        allowed, retry_after = config.check_rate(client_ip)
+        if not allowed:
+            log.warning("rate limit hit by %s on %s", client_ip or "unknown", path)
+            return JSONResponse(
+                {"ok": False, "error": "rate_limited",
+                 "detail": f"too many requests; retry in {retry_after}s"},
+                status_code=429,
+                headers={"Retry-After": str(retry_after)},
+            )
+    response = await call_next(request)
+    if path == "/verify" or path.startswith("/verify/"):
+        # The URL carries the access token: never keep it in a browser cache, proxy or Referer.
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    return response
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -51,7 +107,7 @@ def health() -> dict:
     }
 
 
-@app.get("/api/evidence/{item_id}")
+@app.get("/api/evidence/{item_id}", dependencies=[Depends(require_api_key)])
 def api_evidence(item_id: int, k: str = "") -> JSONResponse:
     row = evidence.get(item_id, k)
     if not row:
@@ -156,6 +212,27 @@ def _problem_text(item) -> str:
     return str(item)
 
 
+def _mask_token(token: str) -> str:
+    """The last four characters only: enough to correlate paper and screen, useless as a credential."""
+    return f"…{token[-4:]}" if token else "—"
+
+
+def _row_value(row, key: str, default=None):
+    """Read a field whether evidence.get_by_token returns a dict (now) or a row object (later)."""
+    if isinstance(row, dict):
+        return row.get(key, default)
+    return getattr(row, key, default)
+
+
+def _expiry_text(value) -> str:
+    if value is None or value == "":
+        return ""
+    if isinstance(value, str):
+        return value
+    parsed = config.parse_expiry(value)
+    return parsed.isoformat().replace("+00:00", "Z") if parsed else str(value)
+
+
 def _verify_model(token: str) -> dict:
     """One SELECT by token -> the model both the HTML page and the JSON route render."""
     row = evidence.get_by_token(token)
@@ -174,8 +251,25 @@ def _verify_model(token: str) -> dict:
             "date": "",
             "kind": "",
             "source": "",
+            "expires_at": None,
         }
-    payload = row["payload"] if isinstance(row["payload"], dict) else {}
+    payload = _row_value(row, "payload")
+    payload = payload if isinstance(payload, dict) else {}
+    # The token's own lifetime is kept in the payload (TOKEN_EXPIRY_V1). `row["expires_at"]` is the
+    # record's legal retention date, which is years away and must not be used as a token lifetime;
+    # it is only the fallback for rows written before the marker existed.
+    token_expiry = payload.get(config.TOKEN_EXPIRY_FIELD) or _row_value(row, config.TOKEN_EXPIRY_FIELD)
+    effective_expiry = token_expiry or _row_value(row, "expires_at")
+    expires_at = _expiry_text(effective_expiry)
+    if config.is_expired(effective_expiry):
+        # EXPIRY_V1: an expired token shows nothing. Returning the record "because it exists" would
+        # make the expiry decorative.
+        return {
+            "status": "expired",
+            "expires_at": expires_at,
+            "created": _row_value(row, "created"),
+            "id": _row_value(row, "id"),
+        }
     # Records written by the extractor keep the fields under "extracted"; a record stored flat (or by an older
     # caller) still has the same keys at the top level, so fall back instead of showing dashes.
     extracted = payload.get("extracted") if isinstance(payload.get("extracted"), dict) else payload
@@ -206,6 +300,7 @@ def _verify_model(token: str) -> dict:
         "iban": str(extracted.get("iban") or ""),
         "iban_ok": extracted.get("iban_ok"),
         "source": row["source"] or "",
+        "expires_at": expires_at or None,
     }
 
 
@@ -214,6 +309,9 @@ def _status_banner(model: dict) -> tuple[str, str, str]:
         return ("VERIFIED", "ok", "Zapis je prošao aritmetičku provjeru i pravila dobavljača.")
     if model["status"] == "unverified":
         return ("UNVERIFIED", "bad", "Zapis postoji, ali provjera nije prošla — problemi su ispod.")
+    if model["status"] == "expired":
+        return ("EXPIRED", "unknown",
+                "Token je istekao i zapis se više ne prikazuje. Zatražite novi link od izdavaoca.")
     return ("NOT FOUND", "unknown", "Nema zapisa sa ovim tokenom: dokument nije izdat ovdje ili je token pogrešan.")
 
 
@@ -245,8 +343,16 @@ def _render_page(*, status: str, css: str, summary: str,
 def _render_verify(model: dict, token: str) -> str:
     status, css, summary = _status_banner(model)
     if model["status"] == "not_found":
-        fields = [("Token", token), ("SHA-256", "—"), ("Vrijeme zapisa (UTC)", "—")]
+        fields = [("Token", _mask_token(token)), ("SHA-256", "—"), ("Vrijeme zapisa (UTC)", "—")]
         footer = "Token nije pronađen u zapisima."
+    elif model["status"] == "expired":
+        # Nothing from the record is printed: an expired link proves only that a record once existed.
+        fields = [
+            ("Token", _mask_token(token)),
+            ("Važio do (UTC)", model["expires_at"] or "—"),
+            ("Vrijeme zapisa (UTC)", model["created"] or "—"),
+        ]
+        footer = "Token je istekao; podaci iz zapisa se ne prikazuju."
     else:
         currency = f" ({model['totals']['currency']})" if model["totals"]["currency"] else ""
         totals = model["totals"]
@@ -271,9 +377,13 @@ def _render_verify(model: dict, token: str) -> str:
         ]
         if model["totals"]["computed"]:
             fields.append(("Napomena", "stavke koje dokument nije ispisao su izračunate"))
-        footer = f"Zapis #{model['id']} · token {token}"
+        if model.get("expires_at"):
+            fields.append(("Token važi do (UTC)", model["expires_at"]))
+        # MASK_TOKEN_V1: the full token is a credential; the paper already carries it in the QR.
+        footer = f"Zapis #{model['id']} · token {_mask_token(token)}"
+    problems = model["problems"] if model["status"] not in ("expired", "not_found") else []
     return _render_page(status=status, css=css, summary=summary,
-                        fields=fields, problems=model["problems"], footer=footer)
+                        fields=fields, problems=problems, footer=footer)
 
 
 @app.get("/verify", response_class=HTMLResponse)
@@ -295,6 +405,8 @@ def verify_page(id: str = "") -> HTMLResponse:
         return HTMLResponse(page, status_code=400)
     model = _verify_model(token)
     page = _render_verify(model, token)
+    if model["status"] == "expired":
+        return HTMLResponse(page, status_code=410)
     return HTMLResponse(page, status_code=404 if model["status"] == "not_found" else 200)
 
 
@@ -310,4 +422,11 @@ def verify_json(token: str) -> JSONResponse:
     model = _verify_model(token)
     if model["status"] == "not_found":
         return JSONResponse({"status": "not_found"}, status_code=404)
+    if model["status"] == "expired":
+        return JSONResponse(
+            {"status": "expired",
+             "detail": "the access token has expired; the record is no longer served",
+             "expires_at": model.get("expires_at")},
+            status_code=410,
+        )
     return JSONResponse(model)

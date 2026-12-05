@@ -4,10 +4,12 @@ CHAIN_V1: every record carries a digest over the previous one, so a changed or
 deleted row breaks the chain at that id instead of leaving the store looking
 consistent.
 """
+import json
 import sqlite3
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import evidence
@@ -135,6 +137,49 @@ class ConcurrentChain(unittest.TestCase):
         evidence.add("invoice", b"doc", {"n": 1}, "verified")
         with sqlite3.connect(evidence.DB) as c:
             self.assertEqual(c.execute("PRAGMA journal_mode").fetchone()[0].lower(), "wal")
+
+
+class RetentionAndChain(unittest.TestCase):
+    """CHAIN_IMMUTABLE_V1: purging an expired original must not look like tampering.
+
+    The chain hashes what was recorded at intake (`chain_body`), so replacing the payload with
+    {"purged": true} on the retention date keeps every row of the audit trail valid.
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._old_db = evidence.DB
+        evidence.DB = Path(self._tmp.name) / "db" / "evidence.sqlite3"
+
+    def tearDown(self):
+        evidence.DB = self._old_db
+        self._tmp.cleanup()
+
+    def test_chain_is_valid_after_purging_a_middle_row(self):
+        evidence.add("invoice", b"one", {"n": 1}, "verified")
+        evidence.add("invoice", b"two", {"n": 2}, "verified", retain_years=1)
+        evidence.add("invoice", b"three", {"n": 3}, "verified")
+        later = datetime.now(timezone.utc) + timedelta(days=800)
+        self.assertEqual(evidence.purge_expired(now=later), 1)
+        self.assertEqual(evidence.verify_chain(), (True, None))
+
+    def test_editing_a_live_payload_is_still_reported_after_a_purge(self):
+        evidence.add("invoice", b"one", {"n": 1}, "verified", retain_years=1)
+        evidence.add("invoice", b"two", {"n": 2}, "verified")
+        later = datetime.now(timezone.utc) + timedelta(days=800)
+        evidence.purge_expired(now=later)
+        with sqlite3.connect(evidence.DB) as c:
+            c.execute("UPDATE evidence SET payload=? WHERE id=2", ('{"n":99}',))
+        self.assertEqual(evidence.verify_chain(), (False, 2))
+
+    def test_purge_does_not_remove_the_row(self):
+        out = evidence.add("invoice", b"gone-soon", {"n": 1}, "verified", retain_years=1)
+        later = datetime.now(timezone.utc) + timedelta(days=800)
+        evidence.purge_expired(now=later)
+        with sqlite3.connect(evidence.DB) as c:
+            row = c.execute("SELECT payload, purged_at FROM evidence WHERE id=?", (out["id"],)).fetchone()
+        self.assertEqual(row[1] is not None, True)
+        self.assertEqual(json.loads(row[0]), {"purged": True})
 
 
 if __name__ == "__main__":

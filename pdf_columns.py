@@ -28,6 +28,7 @@ page finish in well under a second without changing which triple wins.
 """
 from __future__ import annotations
 
+import company
 import re
 import subprocess
 import xml.etree.ElementTree as ET
@@ -290,7 +291,7 @@ def _identity(pages: list[dict]) -> dict:
     return merged
 
 
-def read_pdf(path: str | Path) -> tuple[dict, str]:
+def read_pdf(path: str | Path, direction: str = "auto") -> tuple[dict, str]:
     """Read every page; the totals block may be on any of them.
 
     When more than one page prints a totals block, identical blocks are the same reading (a continuation page that
@@ -305,11 +306,11 @@ def read_pdf(path: str | Path) -> tuple[dict, str]:
     for word in words:
         by_page.setdefault(int(word.get("page") or 1), []).append(word)
     if len(by_page) <= 1:
-        return parse_words(words)
+        return parse_words(words, direction)
 
     pages: list[dict] = []
     for page in sorted(by_page):
-        fields, _reason = parse_words(by_page[page])
+        fields, _reason = parse_words(by_page[page], direction)
         pages.append(fields)
     readings = [fields for fields in pages if fields.get("total") is not None]
     if not readings:
@@ -333,7 +334,7 @@ def read_pdf(path: str | Path) -> tuple[dict, str]:
     return merged, "pdf-columns"
 
 
-def parse_words(words: list[dict]) -> tuple[dict, str]:
+def parse_words(words: list[dict], direction: str = "auto") -> tuple[dict, str]:
     """The same logic as `read_pdf`, over one page of words that came from anywhere (text layer or OCR boxes)."""
     if not words:
         return {}, "no-text-layer"
@@ -426,7 +427,7 @@ def parse_words(words: list[dict]) -> tuple[dict, str]:
     if currency:
         raw = (currency.group(1) or currency.group(2) or "").upper()
         code = {"KM": "BAM"}.get(raw, raw)
-    supplier = _supplier(rows)
+    supplier = _supplier(rows, direction)
 
     fields = {
         "supplier": supplier,
@@ -496,13 +497,18 @@ BUYER_LABEL = re.compile(r"\b(kupac|primaoc|naru[cč]ilac|za kupca|buyer|bill\s*
 NOT_A_NAME = re.compile(r"\b(datum|rok\s*pla[cć]anja|pla[cć]anje|dospije[cć]e|valuta|iznos|ra[cč]un\s*br|telefon|fax|e-?mail|www|iban|žiro|ziro)\b", re.I)
 
 
-def _supplier(rows) -> str | None:
+def _supplier(rows, direction: str = "auto") -> str | None:
     """The seller's name, not the buyer's.
 
     SUPPLIER_V1 (2026-12-05): taking the first non-money word of the first row returned the city ("Žabljak") or a
     column header. The seller is a row that carries a legal form, is short enough to be a name, is not a label
     row ("Datum izdavanja ... Rok plaćanja") and is not behind a buyer label; the highest such row wins.
     """
+    if direction in ("incoming", "outgoing"):
+        directed = supplier_from_rows(rows, direction)
+        if directed:
+            return directed
+
     candidates: list[tuple[int, str]] = []
     for index, row in enumerate(rows):
         text = " ".join(word["text"] for word in row).strip()
@@ -518,3 +524,59 @@ def _supplier(rows) -> str | None:
         return min(candidates, key=lambda item: item[0])[1]
     return next((row[0]["text"] for row in rows if row and len(row[0]["text"]) > 3
                  and not MONEY.match(row[0]["text"])), None)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# DIRECTION_V1 (2026-12-05): on a purchase invoice the seller is the other party, on a sale it is us. Choosing
+# between two equally prominent headers is only possible when the caller says which side we are on.
+
+_NAME_LEGAL = re.compile(r"^(doo|d\.?o\.?o\.?|dd|d\.?d\.?|obrt|gmbh|ag|inc|llc|ltd|j\.?d\.?o\.?o\.?|s\.?p\.?)$", re.I)
+_NAME_NOISE = re.compile(
+    r"^(datum|rok|pla[cć]anje|valuta|iznos|kupac|primaoc|buyer|bill|to|ra[cč]un|broj|br\.?|tel\.?|fax|"
+    r"e-?mail|www|iban|ziro|žiro|pdv|mb|jib|id|strana|page|konto|partner)$", re.I)
+
+
+def _name_spans(tokens: list[str]) -> list[str]:
+    """Names built around a legal form: up to five words before 'd.o.o.' that are not labels or numbers."""
+    found: list[str] = []
+    for index, token in enumerate(tokens):
+        bare = token.strip(".,:;")
+        if not _NAME_LEGAL.match(bare):
+            continue
+        span: list[str] = []
+        for back in range(index - 1, max(-1, index - 6), -1):
+            word = tokens[back].strip(".,:;")
+            if not word or _NAME_NOISE.match(word) or re.search(r"^\d", word):
+                break
+            span.insert(0, word)
+        if span and len(" ".join(span)) >= 3:
+            found.append(" ".join(span) + " " + bare)
+    return found
+
+
+def _choose_name(spans: list[str], direction: str) -> tuple[str, str]:
+    """(name, how) using the own-company list; how is own | other | none."""
+    if direction == "outgoing":
+        own = [name for name in spans if company.is_own(name)]
+        return (own[0], "own") if own else ("", "none")
+    if direction == "incoming":
+        other = [name for name in spans if not company.is_own(name)]
+        return (other[0], "other") if other else ("", "none")
+    return ("", "auto")
+
+
+def supplier_from_rows(rows, direction: str = "auto") -> str:
+    spans: list[str] = []
+    for row in rows:
+        spans.extend(_name_spans([word["text"] for word in row]))
+    chosen, how = _choose_name(spans, direction)
+    return chosen if how in ("own", "other") else ""
+
+
+def supplier_from_text(text: str, direction: str = "auto") -> str:
+    """Same rule on ordinary text (a scan's OCR output), line by line."""
+    spans: list[str] = []
+    for line in str(text or "").splitlines():
+        spans.extend(_name_spans(line.split()))
+    chosen, how = _choose_name(spans, direction)
+    return chosen if how in ("own", "other") else ""

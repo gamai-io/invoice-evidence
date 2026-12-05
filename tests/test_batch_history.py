@@ -65,7 +65,7 @@ class BatchHistory(unittest.TestCase):
                    "net_total": FIELDS["net_total"], "vat": FIELDS["vat"], "total": FIELDS["total"]}
         mapping.update(field_overrides)
 
-        def fake_extract(path, lang="bos"):
+        def fake_extract(path, lang="bos", direction="auto"):
             return (dict(mapping), "", "mock")
 
         with mock.patch.object(batch_extract.ocr_adapter, "extract_any", side_effect=fake_extract):

@@ -201,7 +201,7 @@ def _scan_fallback(path: Path, lang: str = "bos") -> tuple[tuple[dict, str, str]
         return None, "%s: %s" % (type(exc).__name__, exc)
 
 
-def extract_any(path: str | Path, lang: str = "bos") -> tuple[dict, str, str]:
+def extract_any(path: str | Path, lang: str = "bos", direction: str = "auto") -> tuple[dict, str, str]:
     """Columns first (exact), plain text second, first-page OCR third, whole-document scan OCR last.
 
     Returns (fields, text used, source). The scan path is last and additive: the three existing routes keep their
@@ -211,7 +211,7 @@ def extract_any(path: str | Path, lang: str = "bos") -> tuple[dict, str, str]:
     if source_path.suffix.lower() == ".pdf":
         try:
             import pdf_columns
-            fields, source = pdf_columns.read_pdf(source_path)
+            fields, source = pdf_columns.read_pdf(source_path, direction=direction)
         except Exception:
             fields, source = {}, "columns-failed"
         # COLUMNS_PARTIAL_V1 (2026-12-05): if the column reader found *any* printed total, the document has a

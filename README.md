@@ -184,6 +184,25 @@ page (independent of this code) and compared field by field with `tools/field_ac
 Overall 76.4 % of 148 fields. Reproduce with `python3 tools/field_accuracy.py --truth <file> --batch <out>`; the
 truth file is not shipped, because a sample typed from the parser's own output would prove nothing.
 
+
+## Separating the seller from the buyer (2026-12-05)
+
+A purchase invoice prints our own company as prominently as the supplier. Give the tool the list of your own
+names and tell it which side it is reading:
+
+```bash
+echo '{"names": ["Gama Trade d.o.o.", "GAMATRADE"], "pib": ["4209066420001"]}' > company.json
+floorcopilot batch ulaz/ --out izlaz --direction incoming --pdf --store
+```
+
+- `incoming` — we are the buyer; the supplier is the other party on the page.
+- `outgoing` — we are the seller; the supplier is us.
+- `auto` (default) — no list, no direction: the old row heuristic, and the weakest column (40 %).
+
+The names can also come from `FLOOR_OWN_NAMES` (comma separated), so a pilot host needs no file in the working
+directory. Measured on the twenty hand-typed invoices: with the direction known, the supplier field goes from
+8/20 to 12/20 on the text-layer documents; without it, nothing improves and the code is not used.
+
 ## Privacy
 
 The public repo and samples contain no customer names, internal hosts, credentials or

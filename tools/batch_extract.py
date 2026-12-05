@@ -33,6 +33,7 @@ import checks
 import invoice_extract
 import ocr_adapter
 import ocr_layout
+import pdf_columns
 import pdf_items
 import supplier_rules
 
@@ -109,7 +110,7 @@ def _db_problem(exc: BaseException) -> str:
     return "evidence: %s" % text
 
 
-def process_file(path: Path, rules: dict | None = None, lang: str = "bos") -> dict:
+def process_file(path: Path, rules: dict | None = None, lang: str = "bos", direction: str = "auto") -> dict:
     """One file through the existing path: extract_any -> gate -> verdict. No evidence row, no network."""
     entry: dict[str, Any] = {"file": _display_name(path.name), "path": str(path), "verdict": "error",
                              "problems": [], "rule_problems": [], "source": ""}
@@ -122,7 +123,7 @@ def process_file(path: Path, rules: dict | None = None, lang: str = "bos") -> di
     entry["sha256"] = hashlib.sha256(raw).hexdigest()
 
     try:
-        fields, _text, source = ocr_adapter.extract_any(path, lang=lang)
+        fields, _text, source = ocr_adapter.extract_any(path, lang=lang, direction=direction)
     except subprocess.TimeoutExpired as exc:
         # A timeout is the machine being busy, not the document being broken. It goes to a human with the
         # reason, and the run keeps a separate count, instead of turning into an extraction error.
@@ -136,6 +137,12 @@ def process_file(path: Path, rules: dict | None = None, lang: str = "bos") -> di
         return entry
 
     entry["source"] = source
+    # a scan has no column rows; its OCR text is the only place the seller can be found
+    if direction != "auto" and not (fields or {}).get("supplier") and _text:
+        found = pdf_columns.supplier_from_text(_text, direction)
+        if found:
+            fields = dict(fields or {})
+            fields["supplier"] = found
     # The gate derives missing totals and rewrites them; keep the document's own fields to tell "the parser found
     # no totals block" (a delivery note) apart from "the totals do not add up" (a broken invoice).
     before = dict(fields or {})
@@ -334,7 +341,7 @@ def _store_evidence(entry: dict) -> str | None:
 
 
 def run(targets: Iterable[str | Path], out_dir: str | Path = "out", rules: dict | None = None,
-        lang: str = "bos", store: bool = False) -> dict:
+        lang: str = "bos", store: bool = False, direction: str = "auto") -> dict:
     """Read every file, write out.csv / out.jsonl / summary.json, return the summary.
 
     With `store=True` every file also gets an evidence row and a token, which is what makes the QR in
@@ -342,7 +349,7 @@ def run(targets: Iterable[str | Path], out_dir: str | Path = "out", rules: dict 
     """
     started = time.time()
     files = collect(targets)
-    entries = [process_file(path, rules=rules, lang=lang) for path in files]
+    entries = [process_file(path, rules=rules, lang=lang, direction=direction) for path in files]
     if store:
         try:
             _mark_previous_run_duplicates(entries)
@@ -418,12 +425,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--lang", default="bos", help="Tesseract language for the OCR fallback (default: bos)")
     ap.add_argument("--store", action="store_true", help="write an evidence row per file so each row has a /verify token")
     ap.add_argument("--pdf", action="store_true", help="also write the monthly HTML/PDF report into --out")
+    ap.add_argument("--direction", choices=("auto", "incoming", "outgoing"), default="auto",
+                    help="incoming: we are the buyer, so the supplier is the other party; outgoing: we are the seller")
     args = ap.parse_args(argv)
 
     rules = None
     if args.rules:
         rules = json.loads(Path(args.rules).read_text(encoding="utf-8"))
-    summary = run(args.targets, out_dir=args.out, rules=rules, lang=args.lang, store=args.store)
+    summary = run(args.targets, out_dir=args.out, rules=rules, lang=args.lang, store=args.store,
+                  direction=args.direction)
     if args.pdf:
         # the runbook promised this flag; a batch that ends in one PDF is what a bookkeeper opens
         import report as report_mod

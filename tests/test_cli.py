@@ -36,10 +36,33 @@ class Cli(unittest.TestCase):
     def test_every_subcommand_has_a_handler(self):
         import cli
         parser = cli.build_parser()
-        for name in ("batch", "report", "xml", "qr", "mail", "stamp", "accuracy", "erp-export", "erp-match"):
+        for name in ("batch", "report", "xml", "qr", "mail", "stamp", "watch", "accuracy", "erp-export",
+                     "erp-match"):
             parsed = parser.parse_args([name, "x"])
             self.assertEqual(parsed.command, name)
             self.assertEqual(parsed.args, ["x"])
+
+
+class HelpPassthrough(unittest.TestCase):
+    """`floorcopilot watch --help` must show the watch flags, not the outer usage line."""
+
+    def test_watch_help_prints_its_own_flags(self):
+        import cli
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = cli.main(["watch", "--help"])
+        out = buffer.getvalue()
+        self.assertEqual(code, 0)
+        self.assertIn("usage: floorcopilot watch", out)
+        self.assertIn("--min-age", out)
+
+    def test_batch_help_no_longer_shows_the_outer_usage(self):
+        import cli
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            cli.main(["batch", "--help"])
+        out = buffer.getvalue()
+        self.assertIn("Batch-read a folder of PDF invoices", out)
 
 
 if __name__ == "__main__":

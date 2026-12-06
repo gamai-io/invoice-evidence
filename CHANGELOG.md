@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.6 — 2026-12-06
+
+- **`floorcopilot watch --help` shows the watch flags.** With `REMAINDER` on every subcommand the outer parser
+  swallowed `--help` and printed the top-level usage, so the pilot runbook's own command looked undocumented.
+  A subcommand asking for help now gets its own help (and `batch --help` is fixed by the same change).
+
 ## 0.8.5 — 2026-12-06
 
 - **`floorcopilot watch <folder>`** for a firm that drops documents into a folder instead of running a batch:

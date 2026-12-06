@@ -44,7 +44,7 @@ MONEY = re.compile(r"^-?\d{1,3}(?:[.,]\d{3})*[.,]\d{2,4}$|^-?\d+[.,]\d{2,4}$")
 # identity net + vat = total decides which candidate is which.
 NET_LABEL = re.compile(r"iznos\s+bez\s+pdv|ukupan\s+iznos\s+bez\s+pdv|neto(?:\s+iznos)?|osnovica|tax\s+base|net\s+amount", re.I)
 VAT_LABEL = re.compile(r"\bpdv\b(?!\s*broj)|\bvat\b|porez", re.I)
-TOTAL_LABEL = re.compile(r"za\s+(uplatu|platiti|pla\u0107anje)|sa\s+pdv|ukupno(?!\s*(bez|pdv))|total|amount\s+due", re.I)
+TOTAL_LABEL = re.compile(r"za\s+(uplatu|platiti|pla\u0107anje|naplatu)|sa\s+pdv|ukupno(?!\s*(bez|pdv))|total|amount\s+due", re.I)
 
 # BOUNDED_CANDIDATES_V1: a real invoice names a handful of totals lines, but a pathological page can print the same
 # label on every row. Beyond this many *distinct* values per list the arithmetic search is capped (keeping the last

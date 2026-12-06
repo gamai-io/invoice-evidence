@@ -368,6 +368,15 @@ def gate(data: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     printed = printed_rate is not None
     rate = printed_rate if printed else VAT
     data["vat_rate_source"] = "printed" if printed else ("ambiguous" if rate_problem else "default")
+    # DERIVED_ZERO_V1 (2026-12-06): a document with no printed rate, VAT 0.00 and total == net is a 0% document
+    # (an offer or an export invoice), not a 17% invoice with a missing VAT line. The identity total == net is the
+    # evidence; without it the 17% default still applies and the document is refused as before.
+    if not printed:
+        _n, _v, _t = _d(data.get("net_total")), _d(data.get("vat")), _d(data.get("total"))
+        if _v == 0 and _n not in (None, Decimal("0.00")) and _t is not None and abs(_t - _n) <= TOL:
+            rate = Decimal("0")
+            data["vat_rate_source"] = "derived-zero"
+            rate_problem = None      # a printed rate elsewhere on the page does not describe this totals block
 
     totals_only = False
     if not items:

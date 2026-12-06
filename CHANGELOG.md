@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.7 — 2026-12-06
+
+- **A tag publishes with trusted publishing, and the release runs green either way.** PyPI now trusts this
+  repository over OIDC (`release.yml`, environment `pypi`), so nothing long-lived sits in CI; a version that is
+  already on PyPI is reported and skipped instead of failing on duplicate files. `docs/RELEASE.md` has the exact
+  publisher fields, the tag command and the token fallback.
+
 ## 0.8.6 — 2026-12-06
 
 - **`floorcopilot watch --help` shows the watch flags.** With `REMAINDER` on every subcommand the outer parser

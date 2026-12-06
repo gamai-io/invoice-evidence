@@ -214,6 +214,22 @@ The names can also come from `FLOOR_OWN_NAMES` (comma separated), so a pilot hos
 directory. Measured on the twenty hand-typed invoices: with the direction known, the supplier field goes from
 8/20 to 12/20 on the text-layer documents; without it, nothing improves and the code is not used.
 
+## Watch mode (2026-12-06)
+
+A firm that will not run a batch by hand drops documents into a folder:
+
+```bash
+floorcopilot watch ulaz/ --out izlaz --direction incoming --once    # cron, one pass
+floorcopilot watch ulaz/ --out izlaz --direction incoming           # daemon, every 5 s
+floorcopilot watch --out izlaz --status                             # what has been read so far
+```
+
+`inbox.csv` and `inbox.jsonl` are appended, never rewritten, and `watch-state.json` remembers each name with its
+size and mtime, so the same file is not read twice and a restart continues. A file whose mtime is younger than
+`--min-age` (2 s) waits until the copier has finished. The same invoice arriving under a second name is flagged
+`duplicate` with `duplicate_of` naming the first file, because the check is the stored SHA-256, not the name.
+Documents still go through `batch_extract.process_file`, so the CSV and the verdicts are the batch ones.
+
 ## Privacy
 
 The public repo and samples contain no customer names, internal hosts, credentials or

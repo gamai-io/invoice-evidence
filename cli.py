@@ -8,6 +8,7 @@
     floorcopilot stamp  --file invoice.pdf --verify
     floorcopilot accuracy --truth truth.csv --batch out/batch
     floorcopilot erp-match --batch out/batch --erp erp2026.csv
+    floorcopilot watch  fakture-in/ --out fakture-out --once
 
 Each subcommand is the same code the tools/ scripts run; this only gives them one
 name to type and one `--help` to read. Nothing is reimplemented here.
@@ -66,6 +67,12 @@ def _accuracy(argv: list[str]) -> int:
     return field_accuracy.main(argv)
 
 
+def _watch(argv: list[str]) -> int:
+    import watch
+
+    return watch.main(argv)
+
+
 def _stamp(argv: list[str]) -> int:
     from tools import stamp
 
@@ -87,6 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("qr", "QR code that opens the /verify page for one token"),
         ("mail", "read invoice attachments from one IMAP folder (read-only, never replies)"),
         ("stamp", "RFC 3161 timestamp for a file, optionally verified with openssl"),
+        ("watch", "read documents as they land in a folder, into one running CSV"),
         ("accuracy", "compare a batch result with a hand-typed truth file, field by field"),
         ("erp-export", "export purchase/sales invoices from the accounting database to CSV"),
         ("erp-match", "match a batch result against that CSV, invoice by invoice"),
@@ -118,6 +126,7 @@ def main(argv: list[str] | None = None) -> int:
         "qr": _qr,
         "mail": _mail,
         "stamp": _stamp,
+        "watch": _watch,
         "accuracy": _accuracy,
         "erp-export": _erp_export,
         "erp-match": _erp_match,

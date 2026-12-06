@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gamai-invoice-evidence"
-version = "0.8.6"
+version = "0.8.7"
 description = "Evidence-gated invoice intake: read a PDF, prove the arithmetic, refuse what does not reconcile"
 readme = "README.md"
 requires-python = ">=3.10"

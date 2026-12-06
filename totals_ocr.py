@@ -21,14 +21,21 @@ under them, and map every amount to the label it sits under. Three rules keep it
 """
 from __future__ import annotations
 
+import os
 import re
 import statistics
 import tempfile
 import time
 from pathlib import Path
 
+# OMP_THREAD_LIMIT_V1 (2026-12-06): the same image took 84 s with the default thread pool and 3.3 s with one
+# thread; Tesseract fights itself on a many-core host. One thread is both faster and predictable.
+os.environ.setdefault("OMP_THREAD_LIMIT", "1")
+
 # The bottom of the page carries the totals block: an invoice puts its table at the foot, above the bank details.
-BOTTOM_FRACTION = 0.66
+# CROP_BAND_V1 (2026-12-06): measured on 20 real scans, the totals block sits at 39-57 % of the page height,
+# so a crop starting at 66 % contained nothing at all. The band starts at 28 % and a full-page retry follows.
+BOTTOM_FRACTION = 0.28
 # 400 dpi: at 300 the value row's commas closed up (`1.665,30` -> `166530`); 400 is where the German scans first
 # came back clean.
 DEFAULT_DPI = 400
@@ -62,7 +69,7 @@ LABEL_PATTERNS: tuple[tuple[str, str], ...] = (
     ("vat", r"mwst\s+betrag|mwst\.?\s*%|mwst|umsatzsteuer|ust\.?\s*%|ust\.?|vat\s+amount|vat\s*%|vat|"
             r"iznos\s+pdv|pdv|porez"),
     ("total", r"endbetrag|gesamtbetrag|gesamt|total\s+amount|brutto|"
-              r"ukupno\s+za\s+uplatu|ukupno\s+za\s+platiti|za\s+uplatu|za\s+platiti|"
+              r"ukupno\s+za\s+uplatu|ukupno\s+za\s+platiti|ukupno\s+za\s+naplatu|za\s+uplatu|za\s+platiti|za\s+naplatu|"
               r"ukupno\s+sa\s+pdv|ukupan\s+iznos|ukupno|total|summe"),
     ("currency", r"wahrung|währung|currency|valuta"),
     ("rate", r"stopa|rate|%"),
@@ -75,7 +82,7 @@ PHRASE_PATTERNS: tuple[tuple[str, str], ...] = (
     ("net", r"net\s+amount|net\s+betrag|netto\s+betrag|netto\s+summe|ukupan\s+iznos\s+bez\s+pdv|"
             r"iznos\s+bez\s+pdv|neto\s+cijena|tax\s+base"),
     ("total", r"total\s+amount|total\s+net\s+amount|ukupno\s+za\s+uplatu|ukupno\s+za\s+platiti|"
-              r"ukupno\s+sa\s+pdv|ukupan\s+iznos|amount\s+due"),
+              r"ukupno\s+sa\s+pdv|ukupan\s+iznos|za\s+naplatu|amount\s+due"),
     ("vat", r"vat\s+amount|mwst\s+betrag|iznos\s+pdv|vat\s+%|mwst\s+%"),
     ("currency", r"currenc|wahrung|währung|valuta"),
 )
@@ -248,7 +255,7 @@ def _columns(anchors: list[tuple[str, float]], width: float) -> list[tuple[str |
             right = (columns[index + 1][1] + column[1]) / 2.0
         else:
             gap = (column[1] - columns[index - 1][1]) if index else 0.0
-            right = column[1] + max(60.0, 0.5 * gap)
+            right = column[1] + max(120.0, 0.75 * gap)
         column[2], column[3] = left, right
     return [tuple(c) for c in columns]
 

@@ -105,7 +105,31 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def _handlers() -> dict:
+    return {
+        "batch": _batch,
+        "report": _report,
+        "xml": _xml,
+        "qr": _qr,
+        "mail": _mail,
+        "stamp": _stamp,
+        "watch": _watch,
+        "accuracy": _accuracy,
+        "erp-export": _erp_export,
+        "erp-match": _erp_match,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # HELP_PASSTHROUGH_V1 (2026-12-06): with REMAINDER the outer parser swallows `--help`, so
+    # `floorcopilot watch --help` printed the top-level usage instead of the watch flags. A subcommand
+    # asking for help gets its own help, and the exit code is argparse's 0.
+    if len(argv) >= 2 and argv[0] in _handlers() and any(a in ("-h", "--help") for a in argv[1:]):
+        try:
+            return _handlers()[argv[0]](argv[1:])
+        except SystemExit as exc:                      # argparse raises after printing the help
+            return int(exc.code or 0)
     args = build_parser().parse_args(argv)
     if args.version:
         from importlib.metadata import version
@@ -119,18 +143,7 @@ def main(argv: list[str] | None = None) -> int:
         build_parser().print_help()
         return 2
     rest = list(args.args or [])
-    return {
-        "batch": _batch,
-        "report": _report,
-        "xml": _xml,
-        "qr": _qr,
-        "mail": _mail,
-        "stamp": _stamp,
-        "watch": _watch,
-        "accuracy": _accuracy,
-        "erp-export": _erp_export,
-        "erp-match": _erp_match,
-    }[args.command](rest)
+    return _handlers()[args.command](rest)
 
 
 if __name__ == "__main__":

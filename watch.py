@@ -24,11 +24,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[1] if (Path(__file__).resolve().parent.name == "tools") else Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools import batch_extract  # noqa: E402 - after sys.path setup, same pattern as the batch tool
+from tools import batch_extract
 
 SUFFIXES = {".pdf", ".jpg", ".jpeg", ".png"}
 STATE_NAME = "watch-state.json"
@@ -104,12 +104,17 @@ def _append_rows(out_dir: Path, entry: dict[str, Any]) -> int:
 
 def scan_once(folder: str | Path, out_dir: str | Path = "out", *, lang: str = "bos", direction: str = "auto",
               rules: dict | None = None, store: bool = False, min_age: float = DEFAULT_MIN_AGE,
-              now: float | None = None, quiet: bool = False) -> dict[str, Any]:
-    """One pass over the folder. Returns counts; never raises for a single bad document."""
+              now: float | None = None, quiet: bool = False, process=None) -> dict[str, Any]:
+    """One pass over the folder. Returns counts; never raises for a single bad document.
+
+    `process` is the seam a test uses instead of the real reader; production passes nothing and gets
+    `batch_extract.process_file`, so a test of the folder rules does not need poppler or tesseract installed.
+    """
     folder, out_dir = Path(folder), Path(out_dir)
     state = load_state(out_dir)
     processed: dict[str, Any] = state["processed"]
     clock = time.time() if now is None else now
+    read = process or batch_extract.process_file
     summary: dict[str, Any] = {"seen": 0, "new": 0, "verified": 0, "unverified": 0, "errors": 0,
                                "waiting": 0, "rows": 0, "files": []}
     for path in candidates(folder):
@@ -124,7 +129,7 @@ def scan_once(folder: str | Path, out_dir: str | Path = "out", *, lang: str = "b
         if clock - stat.st_mtime < min_age:
             summary["waiting"] += 1
             continue                       # still being written
-        entry = batch_extract.process_file(path, rules=rules, lang=lang, direction=direction)
+        entry = read(path, rules=rules, lang=lang, direction=direction)
         if store:
             try:
                 prior = batch_extract._previous_record(entry)
@@ -133,9 +138,9 @@ def scan_once(folder: str | Path, out_dir: str | Path = "out", *, lang: str = "b
                     entry["duplicate_previous_run"] = True
                     if "duplicate" not in entry["problems"]:
                         entry["problems"].append("duplicate")
-                token = batch_extract._store_evidence(entry)
-                if token:
-                    entry["token"] = token
+                problem = batch_extract._store_evidence(entry)   # returns the database problem, not the token
+                if problem:
+                    entry["problems"].append(problem)
             except Exception as exc:  # noqa: BLE001 - a locked store must not stop the folder
                 entry["problems"].append("evidence: %s" % exc)
         summary["rows"] += _append_rows(out_dir, entry)

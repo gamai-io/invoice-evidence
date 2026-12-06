@@ -310,7 +310,8 @@ line instead of a 0 % document. Tesseract also fought its own thread pool: 84 s 
 
 **All 50 of that sample are offers, not invoices**, so this says the reader now handles a real scanned page; it does
 not say a scanned invoice can be booked without a person. The remaining 27 refuse themselves with a stated reason
-(14 print several VAT rates, the rest do not add up), which is the behaviour to want.
+(14 print several VAT rates, the rest do not add up), which is the behaviour to want. The sample, the commands and the
+per-defect evidence are in `docs/SCANS.md`; re-run with `python3 tools/batch_extract.py <folder> --out out/scan50`.
 
 ## Batch mode (2026-12-04, extended 2026-12-05)
 

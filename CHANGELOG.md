@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.5 — 2026-12-06
+
+- **`floorcopilot watch <folder>`** for a firm that drops documents into a folder instead of running a batch:
+  `--once` for cron, no flag for a 5-second loop, `--status` to ask how much has been read. It appends to
+  `inbox.csv` / `inbox.jsonl` and keeps `watch-state.json` (name, size, mtime), so a restart continues and the same
+  file is not read twice. A file still being copied waits (`--min-age`, 2 s), the state is replaced through a
+  temporary file, and a corrupt state is moved aside instead of read as empty.
+- **A second copy of an invoice is `duplicate`**, with `duplicate_of` naming the first file: the check is the stored
+  SHA-256, so a renamed rescan is caught too. Verified on a real folder: five scans read once, a sixth pass reads
+  nothing, and the renamed copy is flagged as a duplicate of the first.
+- `docs/PILOT.md` now carries the systemd unit and the cron line; exit codes are 0 (read, at least one verified),
+  1 (a file could not be read) and 2 (read, nothing verified).
+
 ## 0.8.4 — 2026-12-06
 
 - **The scanner reads real pages.** A random 50-file sample from the live mailbox went from 0 to 23 verified. The

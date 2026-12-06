@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gamai-invoice-evidence"
-version = "0.8.4"
+version = "0.8.5"
 description = "Evidence-gated invoice intake: read a PDF, prove the arithmetic, refuse what does not reconcile"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -71,6 +71,7 @@ py-modules = [
   "timestamp",
   "totals_ocr",
   "vision_totals",
+  "watch",
   "xml_export",
 ]
 packages = ["tools", "web"]

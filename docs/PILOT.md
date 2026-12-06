@@ -48,6 +48,49 @@ out/pilot/summary.json     # brojevi: verified/unverified/no_totals/errors, vrij
 out/pilot/izvjestaj-YYYY-MM.html/.pdf
 ```
 
+## 2b. Praćenje foldera (kad firma ne želi da pokreće batch)
+
+Ako firma samo **spušta fakture u folder** (skener, mejl-klijent, „Save as"), umjesto batch-a ide `watch`:
+
+```bash
+# jedan prolaz — za cron, svakih 10 minuta
+floorcopilot watch /srv/fakture/in --out /srv/fakture/out --direction incoming --once
+
+# ili kao servis koji sam gleda folder svakih 5 s
+floorcopilot watch /srv/fakture/in --out /srv/fakture/out --direction incoming
+```
+
+Šta radi i šta garantuje:
+
+| stvar | ponašanje |
+|---|---|
+| isti fajl dvaput | **ne čita se ponovo** — `watch-state.json` pamti ime + veličinu + mtime |
+| restart / nestanak struje | nastavlja od postojećeg stanja; `inbox.csv` se dopisuje, ne prepisuje |
+| fajl se još kopira | preskače se dok je mtime mlađi od `--min-age` (2 s), pa se pročita cijeli |
+| neuspješan upis stanja | stanje se piše kroz `.tmp` + `rename`; ostaje stara verzija, nikad pola fajla |
+| pokvaren state | pomjeri se u `watch-state.json.corrupt-<ts>` i sve se pročita ponovo (duplikat je vidljiv u `problems`) |
+| izlaz | `inbox.csv` (jedan red po stavci), `inbox.jsonl` (puni rezultat + token), `watch-state.json` |
+| exit kod (`--once`) | 0 = sve pročitano i bar jedna verificirana, 1 = neki fajl se nije mogao pročitati, 2 = pročitano ali ništa nije verificirano |
+
+`floorcopilot watch --out /srv/fakture/out --status` ispiše koliko je dokumenata pročitano, po verdiktu.
+
+Systemd (Linux, firmin server):
+
+```ini
+[Unit]
+Description=GAMA invoice watch
+After=network.target
+
+[Service]
+User=fakture
+WorkingDirectory=/opt/gama
+ExecStart=/opt/gama/venv/bin/floorcopilot watch /srv/fakture/in --out /srv/fakture/out --direction incoming
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
 ## 3. Kako se čita izlaz
 
 | verdict | znači |

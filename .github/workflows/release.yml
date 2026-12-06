@@ -1,7 +1,8 @@
 name: release
 
-# Pushing a tag vX.Y.Z is the only way to publish: the version in pyproject must match,
-# the tests must pass, and PyPI must recognise this repository as a trusted publisher.
+# Pushing a tag vX.Y.Z is the only way to publish: the version in pyproject must match, the tests must
+# pass, and the `pypi` environment must hold a valid PYPI_TOKEN secret. A version already on PyPI is
+# reported and skipped, so re-tagging costs nothing.
 on:
   push:
     tags: ["v*"]
@@ -48,13 +49,34 @@ jobs:
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
-      id-token: write          # OIDC, no long-lived token
+      contents: read
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: dist
           path: dist
-      - name: Publish to PyPI (trusted publishing)
+      # ALREADY_PUBLISHED_V1 (2026-12-06): a tag for a release that is already on PyPI must be green, not a
+      # duplicate-file failure. The first upload of a version is allowed; a second one says so and stops.
+      - name: Is this version already on PyPI?
+        id: check
+        run: |
+          VERSION=$(basename dist/*.whl | sed -E 's/^[^-]+-//; s/-py3.*//')
+          echo "version=$VERSION"
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/gamai-invoice-evidence/$VERSION/json")
+          echo "http=$CODE"
+          if [ "$CODE" = "200" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Already published
+        if: steps.check.outputs.exists == 'true'
+        run: echo "gamai-invoice-evidence ${{ steps.check.outputs.version }} is already on PyPI; nothing to upload."
+      # The token, not OIDC: the account has 2FA and no trusted publisher, and a tag must not need a person
+      # at a keyboard. The token lives in the `pypi` environment secret and can be revoked in the PyPI UI.
+      - name: Publish to PyPI
+        if: steps.check.outputs.exists != 'true'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
-          attestations: true
+          user: __token__
+          password: ${{ secrets.PYPI_TOKEN }}

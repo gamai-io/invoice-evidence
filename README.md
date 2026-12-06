@@ -76,13 +76,26 @@ without it the endpoint returns 404, so evidence IDs cannot be enumerated.
 than a fabricated result. The local fallback does not pretend to segment. This is
 deliberate: inspection is the flow where a false positive is expensive.
 
-## Run
+## Install
+
+```bash
+pip install 'gamai-invoice-evidence[api]'   # 0.8.6 on PyPI, MIT
+floorcopilot --version
+```
+
+For a checkout instead of the package:
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env          # point LOCAL_VISION_URL at Ollama/vLLM
-uvicorn app:app --host 127.0.0.1 --port 8017
+```
+
+## Run
+
+```bash
+cp .env.example .env          # LOCAL_VISION_URL points at Ollama/vLLM
+FLOOR_API_KEY=$(python3 -c 'import secrets;print(secrets.token_urlsafe(24))') \
+  uvicorn app:app --host 127.0.0.1 --port 8017
 ```
 
 Open `http://127.0.0.1:8017`, upload a photo, read the verdict and the evidence link.

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.4 — 2026-12-06
+
+- **The scanner reads real pages.** A random 50-file sample from the live mailbox went from 0 to 23 verified. The
+  totals crop started at 66 % of the page while the block sits at 39–57 %; it now starts at 28 % with a full-page
+  retry. `Osnovica` and `Za naplatu` are read as net and gross, not only `Neto`/`Ukupno`.
+- **A zero-VAT document is a zero-VAT document.** When the total equals the net and the VAT line is 0.00, the rate is
+  0 % even if another rate is printed elsewhere on the page (offers, exports). Previously it was refused as a 17 %
+  invoice with a missing VAT line.
+- **Tesseract runs single-threaded.** `OMP_THREAD_LIMIT=1`: the same image took 84 s with the default pool and 3.3 s
+  with one thread.
+- Verified scans are still **not bookable on their own**: all 50 sampled scans are offers, and a scan never enters the
+  books without a person confirming it.
+
 ## 0.8.3 — 2026-12-05
 
 - **The API is closed by default.** With no `FLOOR_API_KEY` (or `GAMA_API_KEY`) configured, every

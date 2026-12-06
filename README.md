@@ -291,6 +291,27 @@ Measured today on the repository's own synthetic scans (11 clean, 4 planted defe
 defects caught, 0 false refusals, 3.0 s per invoice**. That is a regression check, not the pilot: the pilot needs
 real scans.
 
+## Real scans (2026-12-06)
+
+The pilot input was a random sample of **50 scanned PDFs** taken from the `info@gamatrade.ba` mailbox (166 attachments
+with no text layer, sampled with a fixed seed), not hand-picked files:
+
+| | before | after |
+|---|---:|---:|
+| verified | **0/50** | **23/50** |
+| no totals block | 50/50 | 0/50 |
+| seconds per document | 19.7 | 14.3 |
+
+The cause was not the engine — Tesseract read these pages fine. Three defects were ours: the crop started at 66 % of
+the page while the totals sit at 39–57 %, the label list only knew `Neto`/`Ukupno` and these print
+`Osnovica`/`Za naplatu`, and a document with VAT 0.00 and total equal to net was treated as a 17 % invoice missing a
+line instead of a 0 % document. Tesseract also fought its own thread pool: 84 s for an image that takes 3.3 s with
+`OMP_THREAD_LIMIT=1`.
+
+**All 50 of that sample are offers, not invoices**, so this says the reader now handles a real scanned page; it does
+not say a scanned invoice can be booked without a person. The remaining 27 refuse themselves with a stated reason
+(14 print several VAT rates, the rest do not add up), which is the behaviour to want.
+
 ## Batch mode (2026-12-04, extended 2026-12-05)
 
 A folder of PDFs in, one CSV a bookkeeper can open plus the record that backs it:
